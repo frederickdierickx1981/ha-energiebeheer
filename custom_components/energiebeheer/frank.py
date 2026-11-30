@@ -40,6 +40,10 @@ class FrankAuthError(FrankError):
     """Login or token refresh refused."""
 
 
+class FrankNoPrices(FrankError):
+    """The day's prices are not published yet."""
+
+
 @dataclass
 class FrankTokens:
     auth: str
@@ -90,6 +94,8 @@ class FrankClient:
             message = str(errors[0].get("message", errors[0]))
             if any(k in message.lower() for k in ("auth", "token", "login", "credentials", "password")):
                 raise FrankAuthError(message)
+            if "no marketprices found" in message.lower():
+                raise FrankNoPrices(message)
             raise FrankError(message)
         return body.get("data") or {}
 
@@ -115,9 +121,15 @@ class FrankClient:
         return (active or sites)[0]["reference"]
 
     async def customer_prices(self, token: str, site: str, day: date) -> list[PriceSlot]:
-        data = await self._gql(_CUSTOMER_PRICES, {"date": day.isoformat(), "site": site}, token)
+        try:
+            data = await self._gql(_CUSTOMER_PRICES, {"date": day.isoformat(), "site": site}, token)
+        except FrankNoPrices:
+            return []
         return parse_prices((data.get("customerMarketPrices") or {}).get("electricityPrices"))
 
     async def public_prices(self, day: date) -> list[PriceSlot]:
-        data = await self._gql(_PUBLIC_PRICES, {"date": day.isoformat()}, country="BE")
+        try:
+            data = await self._gql(_PUBLIC_PRICES, {"date": day.isoformat()}, country="BE")
+        except FrankNoPrices:
+            return []
         return parse_prices((data.get("marketPrices") or {}).get("electricityPrices"))
