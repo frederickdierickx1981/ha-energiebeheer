@@ -17,7 +17,13 @@
           "amtron_unit": "AMTRON: Modbus unit ID",
           "main_fuse_a": "Main fuse per phase (A)",
           "scan_interval": "Poll interval (s)",
-          "stale_timeout": "Grid reading stale after (s)"
+          "stale_timeout": "Grid reading stale after (s)",
+          "weather_entity": "KMI weather (empty = detect automatically)",
+          "sma_peak_w": "SMA peak power (W)",
+          "aps_peak_w": "APsystems peak power (W)",
+          "pv_tilt": "Panel tilt (°)",
+          "pv_azimuth": "Panel azimuth (°, 180 = south)",
+          "niko_exclude": "Thermostats never lowered"
         }
       },
       "frank": {
@@ -66,7 +72,13 @@
           "amtron_unit": "AMTRON: Modbus unit ID",
           "main_fuse_a": "Main fuse per phase (A)",
           "scan_interval": "Poll interval (s)",
-          "stale_timeout": "Grid reading stale after (s)"
+          "stale_timeout": "Grid reading stale after (s)",
+          "weather_entity": "KMI weather (empty = detect automatically)",
+          "sma_peak_w": "SMA peak power (W)",
+          "aps_peak_w": "APsystems peak power (W)",
+          "pv_tilt": "Panel tilt (°)",
+          "pv_azimuth": "Panel azimuth (°, 180 = south)",
+          "niko_exclude": "Thermostats never lowered"
         }
       }
     },
@@ -130,7 +142,24 @@
           "minimum": "Minimum + solar",
           "snel": "Fast charging",
           "piekgrens": "Limited by peak",
-          "netmeting_weg": "Grid reading lost: minimum"
+          "netmeting_weg": "Grid reading lost: minimum",
+          "gepland": "Planned quarter",
+          "wacht_op_tarief": "Waiting for cheap tariff",
+          "doel_bereikt": "Target reached",
+          "noodbuffer": "Emergency buffer"
+        }
+      },
+      "laad_sessie_energie": { "name": "Charge session energy" },
+      "laadplan": { "name": "Next planned charge" },
+      "pv_prognose_nu": { "name": "PV forecast now" },
+      "pv_prognose_vandaag": { "name": "PV forecast today" },
+      "pv_prognose_morgen": { "name": "PV forecast tomorrow" },
+      "niko_verlaging_status": {
+        "name": "Niko setback",
+        "state": {
+          "uit": "Off",
+          "wacht": "Waiting for expensive period",
+          "actief": "Lowered"
         }
       }
     },
@@ -143,7 +172,15 @@
       "tarief_accijns": { "name": "Excise duty" },
       "tarief_groenestroom": { "name": "Green certificates" },
       "tarief_wkk": { "name": "CHP certificates" },
-      "tarief_injectiekost": { "name": "Injection cost" }
+      "tarief_injectiekost": { "name": "Injection cost" },
+      "laad_doel": { "name": "Charge target" },
+      "laad_noodbuffer": { "name": "Emergency buffer" },
+      "niko_verlaging": { "name": "Niko setback" },
+      "niko_min_temp": { "name": "Niko minimum temperature" },
+      "niko_duur_aandeel": { "name": "Most expensive share of the day" },
+      "niko_prijsdrempel": { "name": "Expensive above" },
+      "niko_min_duur": { "name": "Minimum expensive period" },
+      "niko_max_blokken": { "name": "Max setbacks per day" }
     },
     "select": {
       "laden_modus": {
@@ -154,7 +191,26 @@
           "min_zon": "Min + Solar",
           "snel": "Fast"
         }
+      },
+      "laden_planning": {
+        "name": "Charge planning",
+        "state": {
+          "off": "Off",
+          "eenmalig": "Once",
+          "auto_tarief": "Auto cheap tariff",
+          "auto_zon": "Auto solar"
+        }
+      },
+      "niko_tariefverlaging": {
+        "name": "Niko setback on expensive tariff",
+        "state": {
+          "off": "Off",
+          "auto": "Auto"
+        }
       }
+    },
+    "time": {
+      "vertrektijd": { "name": "Departure time" }
     },
     "switch": {
       "dynamische_piek": { "name": "Dynamic peak" },

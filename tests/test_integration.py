@@ -162,6 +162,24 @@ async def test_charger_dry_run_then_control(hass: HomeAssistant) -> None:
     await hass.async_block_till_done()
     assert (1000, [0]) in writes
 
+    # Planning overrides the manual mode; flat prices make the current quarter one of the cheapest.
+    await hass.services.async_call(
+        "select", "select_option", {"entity_id": "select.laden_planning", "option": "auto_tarief"}, blocking=True
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.laad_reden").state in ("gepland", "piekgrens")
+    plan = hass.states.get("sensor.laadplan")
+    assert plan.state != "unavailable"
+    assert plan.attributes["nodig_kwh"] == 20
+    assert plan.attributes["kwartieren"]
+    assert hass.states.get("time.vertrektijd").state == "07:00:00"
+
+    await hass.services.async_call(
+        "number", "set_value", {"entity_id": "number.laad_doel", "value": 0}, blocking=True
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.laad_reden").state == "doel_bereikt"
+
     assert await hass.config_entries.async_unload(entry.entry_id)
     server.close()
     await server.wait_closed()
@@ -258,3 +276,39 @@ async def test_frank_login_keeps_no_password(hass: HomeAssistant) -> None:
     assert result["data"]["frank_auth_token"] == "auth"
     assert result["data"]["frank_site"] == "site-1"
     assert "secret" not in str(result["data"])
+
+
+async def test_niko_setback_and_restore(hass: HomeAssistant) -> None:
+    """Flat prices: the whole day is one expensive block, so Auto lowers right away."""
+    from homeassistant.helpers import entity_registry as er
+    from pytest_homeassistant_custom_component.common import async_mock_service
+
+    registry = er.async_get(hass)
+    for uid, object_id in (("t1", "keuken"), ("t2", "badkamer"), ("t3", "berging")):
+        registry.async_get_or_create("climate", "nhc2", uid, suggested_object_id=object_id)
+    calls = async_mock_service(hass, "climate", "set_temperature")
+    hass.states.async_set("climate.keuken", "off", {"preset_mode": "comfort", "temperature": 21})
+    hass.states.async_set("climate.badkamer", "off", {"preset_mode": "comfort", "temperature": 23})
+    hass.states.async_set("climate.berging", "off", {"preset_mode": "eco", "temperature": 16})
+    _grid(hass, 500, 0)
+    entry = await _setup(hass, niko_exclude=["climate.badkamer"])
+    assert hass.states.get("sensor.niko_verlaging_status").state == "uit"
+    assert calls == []
+
+    await hass.services.async_call(
+        "select", "select_option", {"entity_id": "select.niko_tariefverlaging", "option": "auto"}, blocking=True
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.niko_verlaging_status").state == "actief"
+    assert [(c.data["entity_id"], c.data["temperature"]) for c in calls] == [("climate.keuken", 20.5)]
+
+    hass.states.async_set("climate.keuken", "off", {"preset_mode": "comfort", "temperature": 20.5})
+    calls.clear()
+    await hass.services.async_call(
+        "select", "select_option", {"entity_id": "select.niko_tariefverlaging", "option": "off"}, blocking=True
+    )
+    await hass.async_block_till_done()
+    assert [(c.data["entity_id"], c.data["temperature"]) for c in calls] == [("climate.keuken", 21.0)]
+    assert hass.states.get("sensor.niko_verlaging_status").attributes["verlaagd"] == {}
+
+    assert await hass.config_entries.async_unload(entry.entry_id)

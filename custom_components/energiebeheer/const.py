@@ -15,6 +15,12 @@ CONF_AMTRON_UNIT = "amtron_unit"
 CONF_SCAN_INTERVAL = "scan_interval"
 CONF_STALE_TIMEOUT = "stale_timeout"
 CONF_MAIN_FUSE = "main_fuse_a"
+CONF_WEATHER = "weather_entity"
+CONF_SMA_PEAK = "sma_peak_w"
+CONF_APS_PEAK = "aps_peak_w"
+CONF_PV_TILT = "pv_tilt"
+CONF_PV_AZIMUTH = "pv_azimuth"
+CONF_NIKO_EXCLUDE = "niko_exclude"
 
 DEFAULT_GRID_IMPORT = "sensor.energyhome_electrical_power_from_grid"
 DEFAULT_GRID_EXPORT = "sensor.energyhome_electrical_power_to_grid"
@@ -25,6 +31,13 @@ DEFAULT_AMTRON_UNIT = 1
 DEFAULT_SCAN_INTERVAL = 10
 DEFAULT_STALE_TIMEOUT = 300
 DEFAULT_MAIN_FUSE = 32
+DEFAULT_SMA_PEAK = 4000
+DEFAULT_APS_PEAK = 800
+DEFAULT_PV_TILT = 35
+DEFAULT_PV_AZIMUTH = 180
+
+NIKO_PLATFORM = "nhc2"
+WEATHER_PLATFORM = "irm_kmi"
 
 DEFAULT_PEAK_LIMIT_KW = 5.0
 DEFAULT_PEAK_MARGIN_PCT = 5.0
@@ -38,7 +51,16 @@ DATA_FRANK_SITE = "frank_site"
 
 PRICE_REFRESH = 1800  # s
 PRICE_RETRY = 600  # s, while tomorrow's prices are still missing after 13:00
+FORECAST_REFRESH = 1800  # s
 CHARGER_KEEPALIVE = 30  # s, rewrite the current limit even if unchanged
+
+NIKO_OFF = "off"
+NIKO_AUTO = "auto"
+NIKO_MODES = [NIKO_OFF, NIKO_AUTO]
+NIKO_STATE_OFF = "uit"
+NIKO_STATE_WAIT = "wacht"
+NIKO_STATE_ACTIVE = "actief"
+NIKO_STATES = [NIKO_STATE_OFF, NIKO_STATE_WAIT, NIKO_STATE_ACTIVE]
 
 PRICE_SOURCE_CUSTOMER = "klant"
 PRICE_SOURCE_PUBLIC = "publiek"

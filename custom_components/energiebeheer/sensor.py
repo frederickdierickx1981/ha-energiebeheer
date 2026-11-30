@@ -21,16 +21,34 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import StateType
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
 
 from . import EnergiebeheerConfigEntry
-from .const import SOURCE_AMTRON, SOURCE_APS, SOURCE_SMA
+from .const import NIKO_STATES, SOURCE_AMTRON, SOURCE_APS, SOURCE_SMA
 from .coordinator import EnergiebeheerCoordinator, EnergyData
 from .devices.amtron import STATES as AMTRON_STATES
 from .entity import device_info
 from .logic.charge import REASONS
+from .logic.plan import PLAN_OFF
 from .logic.prices import ADVICES
 
 EUR_KWH = "EUR/kWh"
+
+
+def _plan_attrs(d: EnergyData) -> dict[str, Any]:
+    p = d.plan
+    if p is None:
+        return {"planning": d.plan_mode}
+    return {
+        "planning": d.plan_mode,
+        "vertrek": p.departure.isoformat(),
+        "nodig_kwh": round(p.need_wh / 1000, 2),
+        "zon_kwh": round(p.solar_wh / 1000, 2),
+        "net_kwh": round(p.grid_wh / 1000, 2),
+        "verwachte_kost_eur": round(p.cost_eur, 2),
+        "haalbaar": p.feasible,
+        "kwartieren": [q.isoformat() for q in p.grid],
+    }
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -290,6 +308,66 @@ SENSORS: tuple[EbSensorDescription, ...] = (
         device=SOURCE_AMTRON,
         source=SOURCE_AMTRON,
     ),
+    EbSensorDescription(
+        key="laad_sessie_energie",
+        translation_key="laad_sessie_energie",
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        device_class=SensorDeviceClass.ENERGY,
+        state_class=SensorStateClass.TOTAL,
+        suggested_display_precision=2,
+        value_fn=lambda d: d.session_kwh,
+        available_fn=lambda d: d.session_kwh is not None,
+        device=SOURCE_AMTRON,
+        source=SOURCE_AMTRON,
+    ),
+    EbSensorDescription(
+        key="laadplan",
+        translation_key="laadplan",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value_fn=lambda d: d.plan.next_grid(dt_util.utcnow()) if d.plan else None,
+        available_fn=lambda d: d.plan_mode != PLAN_OFF,
+        attrs_fn=_plan_attrs,
+        device=SOURCE_AMTRON,
+        source=SOURCE_AMTRON,
+    ),
+    EbSensorDescription(
+        key="pv_prognose_nu",
+        translation_key="pv_prognose_nu",
+        native_unit_of_measurement=UnitOfPower.WATT,
+        device_class=SensorDeviceClass.POWER,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        value_fn=lambda d: d.pv_now_w,
+        available_fn=lambda d: d.pv_now_w is not None,
+        attrs_fn=lambda d: {"prognose": d.pv_forecast, "kalibratie": d.pv_k, "weer": d.weather_entity},
+    ),
+    EbSensorDescription(
+        key="pv_prognose_vandaag",
+        translation_key="pv_prognose_vandaag",
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        device_class=SensorDeviceClass.ENERGY,
+        suggested_display_precision=1,
+        value_fn=lambda d: d.pv_today_kwh,
+        available_fn=lambda d: d.pv_today_kwh is not None,
+        attrs_fn=lambda d: {f"{name}_kwh": v for name, v in d.pv_today_per_array.items()},
+    ),
+    EbSensorDescription(
+        key="pv_prognose_morgen",
+        translation_key="pv_prognose_morgen",
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        device_class=SensorDeviceClass.ENERGY,
+        suggested_display_precision=1,
+        value_fn=lambda d: d.pv_tomorrow_kwh,
+        available_fn=lambda d: d.pv_tomorrow_kwh is not None,
+    ),
+    EbSensorDescription(
+        key="niko_verlaging_status",
+        translation_key="niko_verlaging_status",
+        device_class=SensorDeviceClass.ENUM,
+        options=NIKO_STATES,
+        value_fn=lambda d: d.niko_state,
+        attrs_fn=lambda d: {"dure_blokken": d.niko_blocks, "verlaagd": d.niko_lowered},
+    ),
 )
 
 
@@ -313,7 +391,7 @@ async def async_setup_entry(
 
 class EbSensor(CoordinatorEntity[EnergiebeheerCoordinator], SensorEntity):
     _attr_has_entity_name = True
-    _unrecorded_attributes = frozenset({"prijzen", "historiek"})
+    _unrecorded_attributes = frozenset({"prijzen", "historiek", "prognose", "kwartieren", "dure_blokken", "verlaagd"})
     entity_description: EbSensorDescription
 
     def __init__(

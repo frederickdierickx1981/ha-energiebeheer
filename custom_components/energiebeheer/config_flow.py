@@ -18,30 +18,42 @@ from .const import (
     CONF_AMTRON_PORT,
     CONF_AMTRON_UNIT,
     CONF_APS_HOST,
+    CONF_APS_PEAK,
     CONF_FRANK_EMAIL,
     CONF_FRANK_PASSWORD,
     CONF_GRID_EXPORT,
     CONF_GRID_IMPORT,
     CONF_MAIN_FUSE,
+    CONF_NIKO_EXCLUDE,
     CONF_NIKO_PEAK,
+    CONF_PV_AZIMUTH,
+    CONF_PV_TILT,
     CONF_SCAN_INTERVAL,
     CONF_SMA_HOST,
+    CONF_SMA_PEAK,
     CONF_SMA_PORT,
     CONF_SMA_UNIT,
     CONF_STALE_TIMEOUT,
+    CONF_WEATHER,
     DATA_FRANK_AUTH,
     DATA_FRANK_REFRESH,
     DATA_FRANK_SITE,
     DEFAULT_AMTRON_UNIT,
+    DEFAULT_APS_PEAK,
     DEFAULT_GRID_EXPORT,
     DEFAULT_GRID_IMPORT,
     DEFAULT_MAIN_FUSE,
     DEFAULT_MODBUS_PORT,
     DEFAULT_NIKO_PEAK,
+    DEFAULT_PV_AZIMUTH,
+    DEFAULT_PV_TILT,
     DEFAULT_SCAN_INTERVAL,
+    DEFAULT_SMA_PEAK,
     DEFAULT_SMA_UNIT,
     DEFAULT_STALE_TIMEOUT,
     DOMAIN,
+    NIKO_PLATFORM,
+    WEATHER_PLATFORM,
 )
 from .frank import FrankAuthError, FrankClient, FrankError
 
@@ -49,6 +61,10 @@ _HOST_RE = re.compile(r"^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9
 _HOST_KEYS = (CONF_SMA_HOST, CONF_APS_HOST, CONF_AMTRON_HOST)
 
 _SENSOR = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor"))
+_WEATHER = selector.EntitySelector(selector.EntitySelectorConfig(domain="weather", integration=WEATHER_PLATFORM))
+_THERMOSTATS = selector.EntitySelector(
+    selector.EntitySelectorConfig(domain="climate", integration=NIKO_PLATFORM, multiple=True)
+)
 _TEXT = selector.TextSelector()
 _EMAIL = selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.EMAIL))
 _PASSWORD = selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD))
@@ -93,6 +109,12 @@ def _schema(cfg: dict[str, Any]) -> vol.Schema:
             vol.Required(CONF_AMTRON_PORT, default=cfg.get(CONF_AMTRON_PORT, DEFAULT_MODBUS_PORT)): _int(1, 65535),
             vol.Required(CONF_AMTRON_UNIT, default=cfg.get(CONF_AMTRON_UNIT, DEFAULT_AMTRON_UNIT)): _int(0, 255),
             vol.Required(CONF_MAIN_FUSE, default=cfg.get(CONF_MAIN_FUSE, DEFAULT_MAIN_FUSE)): _int(10, 125),
+            vol.Optional(CONF_WEATHER, description=suggested(CONF_WEATHER)): _WEATHER,
+            vol.Required(CONF_SMA_PEAK, default=cfg.get(CONF_SMA_PEAK, DEFAULT_SMA_PEAK)): _int(0, 30000),
+            vol.Required(CONF_APS_PEAK, default=cfg.get(CONF_APS_PEAK, DEFAULT_APS_PEAK)): _int(0, 30000),
+            vol.Required(CONF_PV_TILT, default=cfg.get(CONF_PV_TILT, DEFAULT_PV_TILT)): _int(0, 90),
+            vol.Required(CONF_PV_AZIMUTH, default=cfg.get(CONF_PV_AZIMUTH, DEFAULT_PV_AZIMUTH)): _int(0, 359),
+            vol.Optional(CONF_NIKO_EXCLUDE, description=suggested(CONF_NIKO_EXCLUDE, [])): _THERMOSTATS,
             vol.Required(CONF_SCAN_INTERVAL, default=cfg.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)): _int(5, 60),
             vol.Required(CONF_STALE_TIMEOUT, default=cfg.get(CONF_STALE_TIMEOUT, DEFAULT_STALE_TIMEOUT)): _int(30, 3600),
         }
@@ -107,6 +129,8 @@ def _clean(user_input: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
             data.pop(key, None)
         elif not _HOST_RE.match(data[key]):
             errors[key] = "invalid_host"
+    if not data.get(CONF_WEATHER):
+        data.pop(CONF_WEATHER, None)
     if data[CONF_GRID_IMPORT] == data[CONF_GRID_EXPORT]:
         errors[CONF_GRID_EXPORT] = "same_entity"
     return data, errors

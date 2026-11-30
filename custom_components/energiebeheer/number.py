@@ -1,4 +1,4 @@
-"""Settings as number entities: peak (PB-01/04), charge currents (LR-01) and tariff components (TR-06/07)."""
+"""Settings as number entities: peak, charging and planning, tariffs and the Niko setback."""
 
 from __future__ import annotations
 
@@ -9,7 +9,15 @@ from homeassistant.components.number import (
     NumberMode,
     RestoreNumber,
 )
-from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfElectricCurrent, UnitOfPower
+from homeassistant.const import (
+    PERCENTAGE,
+    EntityCategory,
+    UnitOfElectricCurrent,
+    UnitOfEnergy,
+    UnitOfPower,
+    UnitOfTemperature,
+    UnitOfTime,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
@@ -20,6 +28,7 @@ from .entity import device_info
 from .logic.prices import Tariffs
 
 CT_KWH = "c€/kWh"
+EUR_KWH = "EUR/kWh"
 _T = Tariffs()
 
 
@@ -27,6 +36,32 @@ _T = Tariffs()
 class EbNumberDescription(NumberEntityDescription):
     default: float
     setting: str  # attribute path on coordinator.settings, e.g. "tariffs.network"
+    needs_charger: bool = False
+
+
+def _config(
+    key: str,
+    default: float,
+    setting: str,
+    minimum: float,
+    maximum: float,
+    step: float,
+    unit: str | None,
+    needs_charger: bool = False,
+) -> EbNumberDescription:
+    return EbNumberDescription(
+        key=key,
+        translation_key=key,
+        native_min_value=minimum,
+        native_max_value=maximum,
+        native_step=step,
+        native_unit_of_measurement=unit,
+        mode=NumberMode.BOX,
+        entity_category=EntityCategory.CONFIG,
+        default=default,
+        setting=setting,
+        needs_charger=needs_charger,
+    )
 
 
 def _current(key: str, default: float, setting: str) -> EbNumberDescription:
@@ -91,6 +126,14 @@ NUMBERS = (
     _tariff("tarief_groenestroom", _T.green_cert, "tariffs.green_cert", 5.0),
     _tariff("tarief_wkk", _T.chp_cert, "tariffs.chp_cert", 5.0),
     _tariff("tarief_injectiekost", _T.injection_cost, "tariffs.injection_cost", 10.0),
+    _config("laad_doel", 20, "target_kwh", 0, 100, 1, UnitOfEnergy.KILO_WATT_HOUR, needs_charger=True),
+    _config("laad_noodbuffer", 0, "buffer_kwh", 0, 50, 1, UnitOfEnergy.KILO_WATT_HOUR, needs_charger=True),
+    _config("niko_verlaging", 0.5, "niko_delta", 0.5, 3, 0.5, UnitOfTemperature.CELSIUS),
+    _config("niko_min_temp", 18, "niko_min_temp", 10, 25, 0.5, UnitOfTemperature.CELSIUS),
+    _config("niko_duur_aandeel", 25, "niko_top_pct", 5, 50, 5, PERCENTAGE),
+    _config("niko_prijsdrempel", 0, "niko_threshold", 0, 1, 0.01, EUR_KWH),
+    _config("niko_min_duur", 60, "niko_min_minutes", 15, 240, 15, UnitOfTime.MINUTES),
+    _config("niko_max_blokken", 2, "niko_max_blocks", 1, 6, 1, None),
 )
 
 
@@ -99,7 +142,12 @@ async def async_setup_entry(
     entry: EnergiebeheerConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    async_add_entities(EbNumber(entry.runtime_data, entry, desc) for desc in NUMBERS)
+    coordinator = entry.runtime_data
+    async_add_entities(
+        EbNumber(coordinator, entry, desc)
+        for desc in NUMBERS
+        if not desc.needs_charger or coordinator.amtron is not None
+    )
 
 
 class EbNumber(RestoreNumber):
@@ -116,7 +164,7 @@ class EbNumber(RestoreNumber):
         self.entity_description = description
         self.entity_id = f"number.{description.key}"
         self._attr_unique_id = f"{entry.entry_id}_{description.key}"
-        self._attr_device_info = device_info(entry, "main")
+        self._attr_device_info = device_info(entry, "amtron" if description.needs_charger else "main")
         self._attr_native_value = description.default
 
     async def async_added_to_hass(self) -> None:

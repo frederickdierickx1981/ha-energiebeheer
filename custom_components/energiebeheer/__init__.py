@@ -10,7 +10,7 @@ from homeassistant.core import HomeAssistant
 
 from .coordinator import EnergiebeheerCoordinator, entry_config
 
-PLATFORMS = [Platform.SENSOR, Platform.NUMBER, Platform.SELECT, Platform.SWITCH]
+PLATFORMS = [Platform.SENSOR, Platform.NUMBER, Platform.SELECT, Platform.SWITCH, Platform.TIME]
 
 type EnergiebeheerConfigEntry = ConfigEntry[EnergiebeheerCoordinator]
 

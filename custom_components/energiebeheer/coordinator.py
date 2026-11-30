@@ -1,9 +1,10 @@
-"""Coordinator: reads all sources, computes F1-F9, fetches prices and drives the charger."""
+"""Coordinator: reads all sources, computes F1-F15, fetches prices and forecast, drives charger and Niko."""
 
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass, field
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
 from datetime import datetime, time, timedelta
 import logging
 from typing import Any
@@ -11,6 +12,8 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfPower
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.storage import Store
@@ -22,28 +25,45 @@ from .const import (
     CONF_AMTRON_PORT,
     CONF_AMTRON_UNIT,
     CONF_APS_HOST,
+    CONF_APS_PEAK,
     CONF_GRID_EXPORT,
     CONF_GRID_IMPORT,
     CONF_MAIN_FUSE,
+    CONF_NIKO_EXCLUDE,
     CONF_NIKO_PEAK,
+    CONF_PV_AZIMUTH,
+    CONF_PV_TILT,
     CONF_SCAN_INTERVAL,
     CONF_SMA_HOST,
+    CONF_SMA_PEAK,
     CONF_SMA_PORT,
     CONF_SMA_UNIT,
     CONF_STALE_TIMEOUT,
+    CONF_WEATHER,
     CHARGER_KEEPALIVE,
     DATA_FRANK_AUTH,
     DATA_FRANK_REFRESH,
     DATA_FRANK_SITE,
     DEFAULT_AMTRON_UNIT,
+    DEFAULT_APS_PEAK,
     DEFAULT_MAIN_FUSE,
     DEFAULT_MODBUS_PORT,
     DEFAULT_PEAK_LIMIT_KW,
     DEFAULT_PEAK_MARGIN_PCT,
+    DEFAULT_PV_AZIMUTH,
+    DEFAULT_PV_TILT,
     DEFAULT_SCAN_INTERVAL,
+    DEFAULT_SMA_PEAK,
     DEFAULT_SMA_UNIT,
     DEFAULT_STALE_TIMEOUT,
     DOMAIN,
+    FORECAST_REFRESH,
+    NIKO_AUTO,
+    NIKO_OFF,
+    NIKO_PLATFORM,
+    NIKO_STATE_ACTIVE,
+    NIKO_STATE_OFF,
+    NIKO_STATE_WAIT,
     PRICE_REFRESH,
     PRICE_RETRY,
     PRICE_SOURCE_CUSTOMER,
@@ -52,13 +72,30 @@ from .const import (
     SOURCE_APS,
     SOURCE_SMA,
     STORAGE_VERSION,
+    WEATHER_PLATFORM,
 )
 from .devices.amtron import STATE_CHARGING, STATE_CONNECTED, AmtronCharger, AmtronReading
 from .devices.apsystems import ApsReading, ApsystemsEz1
 from .devices.sma import SmaInverter, SmaReading
 from .frank import FrankAuthError, FrankClient, FrankError, FrankTokens
-from .logic.charge import MODE_FAST, ChargeCommand, ChargeController, ChargeInputs
+from .logic.charge import (
+    MODE_FAST,
+    MODE_OFF,
+    MODE_PV,
+    REASON_BUFFER,
+    REASON_FAST,
+    REASON_OFF,
+    REASON_PLANNED,
+    REASON_TARGET,
+    REASON_WAIT_SUN,
+    REASON_WAIT_TARIFF,
+    VOLTAGE,
+    ChargeCommand,
+    ChargeController,
+    ChargeInputs,
+)
 from .logic.energy import RiemannCounter
+from .logic.house import HouseProfile
 from .logic.peak import (
     PeakTracker,
     allowed_charge_power_w,
@@ -66,6 +103,19 @@ from .logic.peak import (
     charge_power_cap_w,
     effective_limit_kw,
     fuse_charge_current_a,
+)
+from .logic.plan import (
+    PLAN_OFF,
+    PLAN_ONCE,
+    PLAN_SUN,
+    QUARTER,
+    Block,
+    ChargePlan,
+    Quarter,
+    expensive_blocks,
+    plan_charge,
+    quarter_start,
+    setback_target,
 )
 from .logic.prices import (
     PriceSlot,
@@ -76,6 +126,7 @@ from .logic.prices import (
     injection_price,
     slot_at,
 )
+from .logic.solar import Calibration, PvArray, forecast_quarters
 from .modbus import ModbusError, ModbusTcpClient
 
 _LOGGER = logging.getLogger(__name__)
@@ -98,6 +149,17 @@ class Settings:
     mode: str = MODE_FAST
     dry_run: bool = True
     tariffs: Tariffs = field(default_factory=Tariffs)
+    plan_mode: str = PLAN_OFF
+    target_kwh: float = 20.0
+    buffer_kwh: float = 0.0
+    departure: time = time(7, 0)
+    niko_mode: str = NIKO_OFF
+    niko_delta: float = 0.5
+    niko_min_temp: float = 18.0
+    niko_top_pct: float = 25.0
+    niko_threshold: float = 0.0  # €/kWh, 0 = only the percentile
+    niko_min_minutes: float = 60.0
+    niko_max_blocks: float = 2.0
 
 
 @dataclass
@@ -141,6 +203,19 @@ class EnergyData:
     advice: str | None = None
     charge: ChargeCommand | None = None
     dry_run: bool = True
+    pv_now_w: float | None = None
+    pv_today_kwh: float | None = None
+    pv_tomorrow_kwh: float | None = None
+    pv_today_per_array: dict[str, float] = field(default_factory=dict)
+    pv_forecast: list[dict[str, Any]] = field(default_factory=list)
+    pv_k: float = 1.0
+    weather_entity: str | None = None
+    session_kwh: float | None = None
+    plan: ChargePlan | None = None
+    plan_mode: str = PLAN_OFF
+    niko_state: str = NIKO_STATE_OFF
+    niko_blocks: list[dict[str, Any]] = field(default_factory=list)
+    niko_lowered: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
@@ -185,6 +260,30 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
         self._written_current: int | None = None
         self._written_phases: int | None = None
         self._written_at: datetime | None = None
+        self._logged: ChargeCommand | None = None
+
+        self.house = HouseProfile(dt_util.get_default_time_zone())
+        self.calibration = Calibration()
+        self._weather: str | None = cfg.get(CONF_WEATHER) or None
+        self._pv_raw: dict[datetime, dict[str, float]] = {}
+        self._forecast_fetched: datetime | None = None
+        self._forecast_task: asyncio.Task | None = None
+        self._last_cycle: datetime | None = None
+        tilt = cfg.get(CONF_PV_TILT, DEFAULT_PV_TILT)
+        azimuth = cfg.get(CONF_PV_AZIMUTH, DEFAULT_PV_AZIMUTH)
+        self.arrays: list[PvArray] = []
+        if cfg.get(CONF_SMA_HOST):
+            self.arrays.append(PvArray(SOURCE_SMA, cfg.get(CONF_SMA_PEAK, DEFAULT_SMA_PEAK), tilt, azimuth))
+        if cfg.get(CONF_APS_HOST):
+            self.arrays.append(PvArray(SOURCE_APS, cfg.get(CONF_APS_PEAK, DEFAULT_APS_PEAK), tilt, azimuth))
+
+        self._session_base_kwh: float | None = None
+        self._session_kwh: float | None = None
+        self._plan_lock: datetime | None = None
+        self.plan_mode_listeners: list[Callable[[], None]] = []
+
+        self._niko_exclude: set[str] = set(cfg.get(CONF_NIKO_EXCLUDE) or [])
+        self._niko: dict[str, dict[str, Any]] = {}
 
         self.sma = (
             SmaInverter(
@@ -221,6 +320,10 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
             self.import_counter.restore(stored.get("import_kwh", 0.0))
             self.export_counter.restore(stored.get("export_kwh", 0.0))
             self.device_energy_kwh = {k: float(v) for k, v in (stored.get("device_energy_kwh") or {}).items()}
+            self.house.restore(stored.get("house") or {})
+            self.calibration.restore(stored.get("pv_calibration") or {})
+            self._session_base_kwh = stored.get("session_base_kwh")
+            self._niko = dict(stored.get("niko") or {})
         self._unsub_grid = async_track_state_change_event(
             self.hass, [self._grid_import, self._grid_export], self._handle_grid_event
         )
@@ -231,6 +334,8 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
             self._unsub_grid = None
         if self._price_task and not self._price_task.done():
             self._price_task.cancel()
+        if self._forecast_task and not self._forecast_task.done():
+            self._forecast_task.cancel()
         await self._store.async_save(self._state_to_save())
         for device in (self.sma, self.amtron):
             if device is not None:
@@ -243,6 +348,10 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
             "import_kwh": self.import_counter.total_kwh,
             "export_kwh": self.export_counter.total_kwh,
             "device_energy_kwh": self.device_energy_kwh,
+            "house": self.house.values,
+            "pv_calibration": self.calibration.history,
+            "session_base_kwh": self._session_base_kwh,
+            "niko": self._niko,
         }
 
     def _power_w(self, entity_id: str, now: datetime) -> float | None:
@@ -345,8 +454,17 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
 
         self._store.async_delay_save(self._state_to_save, 60)
         self._maybe_fetch_prices(now)
+        self._maybe_fetch_forecast(now)
+        self.house.update(now, p_house)
+        pv_data = self._pv_data(now, p_pv)
         price_data = self._price_data(now, p_surplus)
-        charge = await self._control(now, amtron, p_net, p_surplus, allowed)
+        session = self._session(amtron)
+        connected = amtron is not None and amtron.state in (STATE_CONNECTED, STATE_CHARGING)
+        plan = self._plan(now, limit_kw, connected, session)
+        mode, reasons = self._charge_mode(now, connected, session, plan)
+        charge = await self._control(now, amtron, p_net, p_surplus, allowed, mode, reasons)
+        niko_state, blocks = await self._niko_control(now)
+        self._last_cycle = now
         last_q = self.peak.last_quarter
         return EnergyData(
             p_import=p_import,
@@ -381,7 +499,20 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
             reachable=dict(self._reachable),
             charge=charge,
             dry_run=self.settings.dry_run,
+            session_kwh=session,
+            plan=plan,
+            plan_mode=self.settings.plan_mode,
+            niko_state=niko_state,
+            niko_blocks=[
+                {"start": b.start.isoformat(), "einde": b.end.isoformat(), "prijs": round(b.avg_price, 5)}
+                for b in blocks
+            ],
+            niko_lowered={
+                eid: {"origineel": e["orig"], "verlaagd": e["set"], "handmatig": e["manual"]}
+                for eid, e in self._niko.items()
+            },
             **price_data,
+            **pv_data,
         )
 
     # --- prices (TR-01, TR-05..07) ---
@@ -496,6 +627,180 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
             "advice": advice(slots, now, tariffs, surplus_w),
         }
 
+    # --- PV forecast (WE-01..03, F10) ---
+
+    def _weather_entity(self) -> str | None:
+        if self._weather:
+            return self._weather
+        for entry in er.async_get(self.hass).entities.values():
+            if entry.domain == "weather" and entry.platform == WEATHER_PLATFORM and not entry.disabled_by:
+                return entry.entity_id
+        return None
+
+    def _maybe_fetch_forecast(self, now: datetime) -> None:
+        if not self.arrays or (self._forecast_task is not None and not self._forecast_task.done()):
+            return
+        if self._forecast_fetched is not None and (now - self._forecast_fetched).total_seconds() < FORECAST_REFRESH:
+            return
+        self._forecast_fetched = now
+        self._forecast_task = self.config_entry.async_create_background_task(
+            self.hass, self._fetch_forecast(), "energiebeheer_forecast"
+        )
+
+    async def _fetch_forecast(self) -> None:
+        if (entity := self._weather_entity()) is None:
+            _LOGGER.warning("Geen KMI-weerentity gevonden: geen PV-prognose")
+            return
+        try:
+            response = await self.hass.services.async_call(
+                "weather",
+                "get_forecasts",
+                {"entity_id": entity, "type": "hourly"},
+                blocking=True,
+                return_response=True,
+            )
+        except HomeAssistantError as err:
+            _LOGGER.warning("Weerbericht %s niet opgehaald: %s", entity, err)
+            return
+        items = ((response or {}).get(entity) or {}).get("forecast") or []
+        forecast = sorted(
+            (start, item.get("condition") or "")
+            for item in items
+            if (start := dt_util.parse_datetime(str(item.get("datetime")))) is not None
+        )
+        if not forecast:
+            return
+        quarters = forecast_quarters(
+            self.arrays, forecast, forecast[0][0], self.hass.config.latitude, self.hass.config.longitude
+        )
+        self._pv_raw.update(quarters)
+        keep_from = dt_util.start_of_local_day() - timedelta(days=1)
+        self._pv_raw = {t: v for t, v in self._pv_raw.items() if t >= keep_from}
+
+    def _pv_raw_total(self, t: datetime) -> float | None:
+        values = self._pv_raw.get(quarter_start(t))
+        return sum(values.values()) if values is not None else None
+
+    def _pv_data(self, now: datetime, p_pv: float | None) -> dict[str, Any]:
+        today = dt_util.as_local(now).date()
+        raw_now = self._pv_raw_total(now)
+        if p_pv is not None and raw_now is not None and self._last_cycle is not None:
+            hours = min((now - self._last_cycle).total_seconds(), 60) / 3600
+            self.calibration.update(today, hours, p_pv, raw_now)
+        k = self.calibration.factor(today)
+
+        def day_kwh(day) -> float | None:
+            rows = [sum(v.values()) for t, v in self._pv_raw.items() if dt_util.as_local(t).date() == day]
+            return round(sum(rows) * k * 0.25 / 1000, 2) if rows else None
+
+        per_array: dict[str, float] = {}
+        for t, values in self._pv_raw.items():
+            if dt_util.as_local(t).date() == today:
+                for name, w in values.items():
+                    per_array[name] = per_array.get(name, 0.0) + w * k * 0.25 / 1000
+        start = dt_util.start_of_local_day()
+        return {
+            "pv_now_w": raw_now * k if raw_now is not None else None,
+            "pv_today_kwh": day_kwh(today),
+            "pv_tomorrow_kwh": day_kwh(today + timedelta(days=1)),
+            "pv_today_per_array": {name: round(v, 2) for name, v in per_array.items()},
+            "pv_forecast": [
+                {"start": t.isoformat(), "w": round(sum(v.values()) * k)}
+                for t, v in sorted(self._pv_raw.items())
+                if t >= start
+            ],
+            "pv_k": round(k, 3),
+            "weather_entity": self._weather_entity(),
+        }
+
+    # --- charge planning (5.4, F13) ---
+
+    def _session(self, amtron: AmtronReading | None) -> float | None:
+        """kWh charged since the car was plugged in (AMTRON energy register)."""
+        if amtron is None:
+            return self._session_kwh
+        if amtron.state not in (STATE_CONNECTED, STATE_CHARGING):
+            if self._session_base_kwh is not None and self.settings.plan_mode == PLAN_ONCE and (
+                self._session_kwh or 0
+            ) > 0.1:
+                self._set_plan_mode(PLAN_OFF)
+            self._session_base_kwh = self._session_kwh = None
+            return None
+        if amtron.energy_kwh is None:
+            return self._session_kwh
+        if self._session_base_kwh is None or amtron.energy_kwh < self._session_base_kwh:
+            self._session_base_kwh = amtron.energy_kwh
+        self._session_kwh = amtron.energy_kwh - self._session_base_kwh
+        return self._session_kwh
+
+    def _set_plan_mode(self, mode: str) -> None:
+        _LOGGER.info("Laadplanning: %s -> %s", self.settings.plan_mode, mode)
+        self.settings.plan_mode = mode
+        for listener in self.plan_mode_listeners:
+            listener()
+
+    def _departure(self, now: datetime) -> datetime:
+        local = dt_util.as_local(now)
+        dep = local.replace(
+            hour=self.settings.departure.hour, minute=self.settings.departure.minute, second=0, microsecond=0
+        )
+        return dep if dep > local else dep + timedelta(days=1)
+
+    def _quarters(self, now: datetime) -> list[Quarter]:
+        tariffs = self.settings.tariffs
+        k = self.calibration.factor(dt_util.as_local(now).date())
+        first = quarter_start(now)
+        out: list[Quarter] = []
+        for slot in self._slots:
+            price = consumption_price(slot, tariffs)
+            t = slot.start
+            while t < slot.end:
+                if t >= first:
+                    out.append(Quarter(t, price, (self._pv_raw_total(t) or 0.0) * k, self.house.expected(t)))
+                t += QUARTER
+        return out
+
+    def _plan(self, now: datetime, limit_kw: float, connected: bool, session: float | None) -> ChargePlan | None:
+        s = self.settings
+        if self.amtron is None or s.plan_mode == PLAN_OFF:
+            return None
+        quarters = self._quarters(now)
+        if not quarters:
+            return None  # FS-02: no prices, the manual mode applies
+        need = s.target_kwh * 1000 - ((session or 0.0) * 1000 if connected else 0.0)
+        return plan_charge(
+            s.plan_mode,
+            quarters,
+            now,
+            self._departure(now),
+            need,
+            budget_w=limit_kw * 1000 * (1 - s.margin_pct / 100),
+            p_min_w=VOLTAGE * s.min_a,
+            p_max_w=3 * VOLTAGE * max(s.min_a, s.max_a),
+        )
+
+    def _charge_mode(
+        self, now: datetime, connected: bool, session: float | None, plan: ChargePlan | None
+    ) -> tuple[str, dict[str, str]]:
+        """Planning overrides the manual mode (5.4); returns the mode and reason renames."""
+        s = self.settings
+        if plan is None or not connected:
+            self._plan_lock = None
+            return s.mode, {}
+        if (session or 0.0) < s.buffer_kwh:
+            return MODE_FAST, {REASON_FAST: REASON_BUFFER}  # LP-02
+        if plan.need_wh <= 0:
+            if s.plan_mode == PLAN_ONCE:
+                self._set_plan_mode(PLAN_OFF)
+            return MODE_OFF, {REASON_OFF: REASON_TARGET}
+        current = quarter_start(now)
+        if self._plan_lock == current or plan.in_grid_quarter(now):
+            self._plan_lock = current  # a started quarter is finished, even if the plan shifts
+            return MODE_FAST, {REASON_FAST: REASON_PLANNED}
+        self._plan_lock = None
+        wait = REASON_WAIT_TARIFF if plan.next_grid(now) is not None else REASON_WAIT_SUN
+        return MODE_PV, {REASON_WAIT_SUN: wait}
+
     # --- charger control (5.3, 5.5) ---
 
     async def _control(
@@ -505,15 +810,16 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
         p_net: float | None,
         p_surplus: float | None,
         allowed: float | None,
+        mode: str,
+        reasons: dict[str, str],
     ) -> ChargeCommand | None:
         if self.amtron is None or amtron is None:
             return None
         s = self.settings
-        previous = self.controller.last
         cmd = self.controller.step(
             now,
             ChargeInputs(
-                mode=s.mode,
+                mode=mode,
                 connected=amtron.state in (STATE_CONNECTED, STATE_CHARGING),
                 grid_ok=p_net is not None,
                 surplus_w=p_surplus or 0.0,
@@ -522,6 +828,9 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
                 max_a=int(max(s.min_a, s.max_a)),
             ),
         )
+        if cmd.reason in reasons:
+            cmd = replace(cmd, reason=reasons[cmd.reason])
+        previous = self._logged
         if previous is None or (cmd.current_a, cmd.phases, cmd.reason) != (
             previous.current_a,
             previous.phases,
@@ -535,6 +844,7 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
                 cmd.target_w,
                 cmd.reason,
             )
+        self._logged = cmd
         if s.dry_run:
             self._written_current = self._written_phases = None
             return cmd
@@ -551,3 +861,130 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
             _LOGGER.warning("Laadpaal niet aangestuurd: %s", err)
             self._written_current = self._written_phases = None
         return cmd
+
+    # --- Niko setback during expensive blocks (5.9, F15) ---
+
+    def _niko_blocks(self, now: datetime) -> list[Block]:
+        s = self.settings
+        today = dt_util.as_local(now).date()
+        slots = [
+            (slot.start, slot.end, consumption_price(slot, s.tariffs))
+            for slot in self._slots
+            if dt_util.as_local(slot.start).date() == today
+        ]
+        return expensive_blocks(
+            slots, s.niko_top_pct, s.niko_threshold, timedelta(minutes=s.niko_min_minutes), int(s.niko_max_blocks)
+        )
+
+    def _niko_thermostats(self) -> list[tuple[str, str | None]]:
+        """Niko climate entities (minus exclusions, NK-06) with the overrule switch of the same device."""
+        registry = er.async_get(self.hass)
+        result = []
+        for entry in registry.entities.values():
+            if entry.domain != "climate" or entry.platform != NIKO_PLATFORM or entry.disabled_by:
+                continue
+            if entry.entity_id in self._niko_exclude:
+                continue
+            overrule = None
+            if entry.device_id:
+                overrule = next(
+                    (
+                        e.entity_id
+                        for e in er.async_entries_for_device(registry, entry.device_id)
+                        if e.domain == "switch" and e.entity_id.endswith("_overrule_active")
+                    ),
+                    None,
+                )
+            result.append((entry.entity_id, overrule))
+        return result
+
+    async def _set_temperature(self, entity_id: str, temperature: float) -> None:
+        await self.hass.services.async_call(
+            "climate", "set_temperature", {"entity_id": entity_id, "temperature": temperature}, blocking=True
+        )
+
+    async def _niko_restore(self, entity_id: str, entry: dict[str, Any]) -> None:
+        """NK-04/05: only when the setpoint is still ours. Ending the overrule returns to the Niko program."""
+        state = self.hass.states.get(entity_id)
+        if state is None or entry["manual"]:
+            return
+        current = state.attributes.get("temperature")
+        if current is None or abs(float(current) - entry["set"]) > 0.01:
+            _LOGGER.info("Niko: %s handmatig gewijzigd, niet hersteld", entity_id)
+            return
+        if entry.get("overrule"):
+            await self.hass.services.async_call(
+                "switch", "turn_off", {"entity_id": entry["overrule"]}, blocking=True
+            )
+        else:
+            await self._set_temperature(entity_id, entry["orig"])
+        _LOGGER.info("Niko: %s hersteld naar %.1f °C", entity_id, entry["orig"])
+
+    async def _niko_control(self, now: datetime) -> tuple[str, list[Block]]:
+        s = self.settings
+        blocks = self._niko_blocks(now)
+        active = s.niko_mode == NIKO_AUTO and any(b.start <= now < b.end for b in blocks)
+        state = NIKO_STATE_OFF if s.niko_mode != NIKO_AUTO else NIKO_STATE_ACTIVE if active else NIKO_STATE_WAIT
+        if not active and not self._niko:
+            return state, blocks
+        changed = False
+        try:
+            if active:
+                block = next(b for b in blocks if b.start <= now < b.end)
+                changed = await self._niko_lower(now, block)
+            else:
+                for entity_id, entry in list(self._niko.items()):
+                    await self._niko_restore(entity_id, entry)
+                    del self._niko[entity_id]
+                    changed = True
+        except HomeAssistantError as err:
+            _LOGGER.warning("Niko-thermostaat niet aangestuurd: %s", err)
+        if changed:
+            self._store.async_delay_save(self._state_to_save, 5)
+        return state, blocks
+
+    async def _niko_lower(self, now: datetime, block: Block) -> bool:
+        s = self.settings
+        changed = False
+        for entity_id, overrule in self._niko_thermostats():
+            state = self.hass.states.get(entity_id)
+            if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+                continue
+            temp = state.attributes.get("temperature")
+            preset = state.attributes.get("preset_mode")
+            overrule_on = overrule is not None and self.hass.states.is_state(overrule, "on")
+            entry = self._niko.get(entity_id)
+            if entry is not None:
+                if entry["manual"] or now.timestamp() - entry["at"] < 60:
+                    continue
+                if preset != "comfort" or (overrule_on and temp is not None and abs(float(temp) - entry["set"]) > 0.01):
+                    entry["manual"] = True  # NK-05: the user took over
+                    changed = True
+                    _LOGGER.info("Niko: %s handmatig aangepast tijdens dure periode", entity_id)
+                elif overrule is not None and not overrule_on:
+                    await self._set_temperature(entity_id, entry["set"])  # Niko overrule (240 min) expired
+                    entry["at"] = now.timestamp()
+                continue
+            # Only "day" (comfort) without a running overrule; Niko's hvac state is the heat demand, not on/off.
+            if preset != "comfort" or temp is None or overrule_on:
+                continue
+            target = setback_target(float(temp), s.niko_delta, s.niko_min_temp)
+            if target >= float(temp) - 0.01:
+                continue
+            await self._set_temperature(entity_id, target)
+            self._niko[entity_id] = {
+                "orig": float(temp),
+                "set": target,
+                "manual": False,
+                "overrule": overrule,
+                "at": now.timestamp(),
+            }
+            changed = True
+            _LOGGER.info(
+                "Niko: %s %.1f -> %.1f °C tot %s",
+                entity_id,
+                float(temp),
+                target,
+                dt_util.as_local(block.end).strftime("%H:%M"),
+            )
+        return changed

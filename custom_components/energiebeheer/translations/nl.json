@@ -17,7 +17,13 @@
           "amtron_unit": "AMTRON: Modbus unit-ID",
           "main_fuse_a": "Hoofdzekering per fase (A)",
           "scan_interval": "Uitleesinterval (s)",
-          "stale_timeout": "Netmeting verouderd na (s)"
+          "stale_timeout": "Netmeting verouderd na (s)",
+          "weather_entity": "KMI-weer (leeg = automatisch zoeken)",
+          "sma_peak_w": "SMA piekvermogen (W)",
+          "aps_peak_w": "APsystems piekvermogen (W)",
+          "pv_tilt": "Helling panelen (°)",
+          "pv_azimuth": "Oriëntatie panelen (°, 180 = zuid)",
+          "niko_exclude": "Thermostaten die nooit verlaagd worden"
         }
       },
       "frank": {
@@ -66,7 +72,13 @@
           "amtron_unit": "AMTRON: Modbus unit-ID",
           "main_fuse_a": "Hoofdzekering per fase (A)",
           "scan_interval": "Uitleesinterval (s)",
-          "stale_timeout": "Netmeting verouderd na (s)"
+          "stale_timeout": "Netmeting verouderd na (s)",
+          "weather_entity": "KMI-weer (leeg = automatisch zoeken)",
+          "sma_peak_w": "SMA piekvermogen (W)",
+          "aps_peak_w": "APsystems piekvermogen (W)",
+          "pv_tilt": "Helling panelen (°)",
+          "pv_azimuth": "Oriëntatie panelen (°, 180 = zuid)",
+          "niko_exclude": "Thermostaten die nooit verlaagd worden"
         }
       }
     },
@@ -130,7 +142,24 @@
           "minimum": "Minimum + zon",
           "snel": "Snel laden",
           "piekgrens": "Begrensd door piekgrens",
-          "netmeting_weg": "Netmeting weg: minimum"
+          "netmeting_weg": "Netmeting weg: minimum",
+          "gepland": "Gepland kwartier",
+          "wacht_op_tarief": "Wacht op goedkoop tarief",
+          "doel_bereikt": "Laaddoel bereikt",
+          "noodbuffer": "Noodbuffer"
+        }
+      },
+      "laad_sessie_energie": { "name": "Geladen deze sessie" },
+      "laadplan": { "name": "Volgend gepland laden" },
+      "pv_prognose_nu": { "name": "PV-prognose nu" },
+      "pv_prognose_vandaag": { "name": "PV-prognose vandaag" },
+      "pv_prognose_morgen": { "name": "PV-prognose morgen" },
+      "niko_verlaging_status": {
+        "name": "Niko-verlaging",
+        "state": {
+          "uit": "Uit",
+          "wacht": "Wacht op dure periode",
+          "actief": "Verlaagd"
         }
       }
     },
@@ -143,7 +172,15 @@
       "tarief_accijns": { "name": "Bijzondere accijns" },
       "tarief_groenestroom": { "name": "Groenestroomcertificaten" },
       "tarief_wkk": { "name": "WKK-certificaten" },
-      "tarief_injectiekost": { "name": "Injectiekost" }
+      "tarief_injectiekost": { "name": "Injectiekost" },
+      "laad_doel": { "name": "Laaddoel" },
+      "laad_noodbuffer": { "name": "Noodbuffer" },
+      "niko_verlaging": { "name": "Niko-verlaging" },
+      "niko_min_temp": { "name": "Niko minimumtemperatuur" },
+      "niko_duur_aandeel": { "name": "Duurste deel van de dag" },
+      "niko_prijsdrempel": { "name": "Duur vanaf" },
+      "niko_min_duur": { "name": "Minimale dure periode" },
+      "niko_max_blokken": { "name": "Max. verlagingen per dag" }
     },
     "select": {
       "laden_modus": {
@@ -154,7 +191,26 @@
           "min_zon": "Min + Zon",
           "snel": "Snel"
         }
+      },
+      "laden_planning": {
+        "name": "Laadplanning",
+        "state": {
+          "off": "Uit",
+          "eenmalig": "Eenmalig",
+          "auto_tarief": "Auto voordelig tarief",
+          "auto_zon": "Auto zon"
+        }
+      },
+      "niko_tariefverlaging": {
+        "name": "Niko-verlaging bij duur tarief",
+        "state": {
+          "off": "Uit",
+          "auto": "Auto"
+        }
       }
+    },
+    "time": {
+      "vertrektijd": { "name": "Vertrektijd" }
     },
     "switch": {
       "dynamische_piek": { "name": "Dynamische piek" },

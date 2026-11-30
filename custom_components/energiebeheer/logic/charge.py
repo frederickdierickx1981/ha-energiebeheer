@@ -21,6 +21,10 @@ REASON_MIN = "minimum"
 REASON_FAST = "snel"
 REASON_PEAK = "piekgrens"
 REASON_NO_GRID = "netmeting_weg"
+REASON_PLANNED = "gepland"
+REASON_WAIT_TARIFF = "wacht_op_tarief"
+REASON_TARGET = "doel_bereikt"
+REASON_BUFFER = "noodbuffer"
 REASONS = [
     REASON_OFF,
     REASON_NO_CAR,
@@ -30,6 +34,10 @@ REASONS = [
     REASON_FAST,
     REASON_PEAK,
     REASON_NO_GRID,
+    REASON_PLANNED,
+    REASON_WAIT_TARIFF,
+    REASON_TARGET,
+    REASON_BUFFER,
 ]
 
 START_DELAY = timedelta(seconds=60)
