@@ -9,15 +9,13 @@ VOLTAGE = 230.0
 
 MODE_OFF = "uit"
 MODE_PV = "zon"
-MODE_MIN_PV = "min_zon"
 MODE_FAST = "snel"
-MODES = [MODE_OFF, MODE_PV, MODE_MIN_PV, MODE_FAST]
+MODES = [MODE_OFF, MODE_PV, MODE_FAST]
 
 REASON_OFF = "uit"
 REASON_NO_CAR = "geen_auto"
 REASON_WAIT_SUN = "wacht_op_zon"
 REASON_SUN = "zon"
-REASON_MIN = "minimum"
 REASON_FAST = "snel"
 REASON_PEAK = "piekgrens"
 REASON_NO_GRID = "netmeting_weg"
@@ -30,7 +28,6 @@ REASONS = [
     REASON_NO_CAR,
     REASON_WAIT_SUN,
     REASON_SUN,
-    REASON_MIN,
     REASON_FAST,
     REASON_PEAK,
     REASON_NO_GRID,
@@ -149,9 +146,6 @@ class ChargeController:
 
         if inp.mode == MODE_FAST:
             target, reason = p_max, REASON_FAST
-        elif inp.mode == MODE_MIN_PV:
-            target = max(p_min_1, inp.surplus_w)
-            reason = REASON_SUN if inp.surplus_w > p_min_1 else REASON_MIN
         else:
             share = min(max(inp.grid_share, 0.0), 0.9)
             solar_w = inp.surplus_w / (1 - share)  # grid part = share x charge power

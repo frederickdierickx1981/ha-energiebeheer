@@ -139,7 +139,6 @@
           "geen_auto": "Geen auto",
           "wacht_op_zon": "Wacht op zon",
           "zon": "Laden op zon",
-          "minimum": "Minimum + zon",
           "snel": "Snel laden",
           "piekgrens": "Begrensd door piekgrens",
           "netmeting_weg": "Netmeting weg: minimum",
@@ -189,7 +188,6 @@
         "state": {
           "uit": "Uit",
           "zon": "Zon",
-          "min_zon": "Min + Zon",
           "snel": "Snel"
         }
       },

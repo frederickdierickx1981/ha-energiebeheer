@@ -4,7 +4,6 @@ import pytest
 
 from logic.charge import (
     MODE_FAST,
-    MODE_MIN_PV,
     MODE_OFF,
     MODE_PV,
     REASON_NO_CAR,
@@ -103,15 +102,10 @@ def test_pv_start_delay_and_stop_delay():
 
 def test_phase_up_switch_waits():
     c = ChargeController(phases=1)
-    cmd = c.step(T0, _inp(mode=MODE_MIN_PV, surplus_w=6000))
+    cmd = c.step(T0, _inp(mode=MODE_FAST))
     assert cmd.phases == 1 and cmd.current_a == 16
-    cmd = c.step(T0 + timedelta(seconds=61), _inp(mode=MODE_MIN_PV, surplus_w=6000))
-    assert (cmd.phases, cmd.current_a) == (3, 8)
-
-
-def test_min_pv_keeps_minimum():
-    cmd = ChargeController(phases=1).step(T0, _inp(mode=MODE_MIN_PV, surplus_w=0))
-    assert (cmd.current_a, cmd.phases) == (6, 1)
+    cmd = c.step(T0 + timedelta(seconds=61), _inp(mode=MODE_FAST))
+    assert (cmd.phases, cmd.current_a) == (3, 16)
 
 
 def test_pv_grid_share_starts_with_little_sun():

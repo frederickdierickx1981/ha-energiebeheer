@@ -139,7 +139,6 @@
           "geen_auto": "No car",
           "wacht_op_zon": "Waiting for sun",
           "zon": "Charging on solar",
-          "minimum": "Minimum + solar",
           "snel": "Fast charging",
           "piekgrens": "Limited by peak",
           "netmeting_weg": "Grid reading lost: minimum",
@@ -189,7 +188,6 @@
         "state": {
           "uit": "Off",
           "zon": "Solar",
-          "min_zon": "Min + Solar",
           "snel": "Fast"
         }
       },
