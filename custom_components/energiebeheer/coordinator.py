@@ -179,6 +179,7 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
         self._price_fetched: datetime | None = None
         self._price_task: asyncio.Task | None = None
         self._reauth_started = False
+        self._own_token_update = False
 
         self.controller = ChargeController()
         self._written_current: int | None = None
@@ -409,10 +410,20 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
         return FrankTokens(data[DATA_FRANK_AUTH], data.get(DATA_FRANK_REFRESH, ""))
 
     def _store_tokens(self, tokens: FrankTokens) -> None:
+        self._own_token_update = True
         self.hass.config_entries.async_update_entry(
             self.config_entry,
             data={**self.config_entry.data, DATA_FRANK_AUTH: tokens.auth, DATA_FRANK_REFRESH: tokens.refresh},
         )
+        self._own_token_update = False
+
+    @callback
+    def frank_login_changed(self) -> None:
+        """New login from the reauth flow: fetch customer prices right away."""
+        if self._own_token_update:
+            return
+        self._reauth_started = False
+        self._price_fetched = None
 
     def _request_login(self, why: str) -> None:
         if not self._reauth_started:

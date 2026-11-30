@@ -153,7 +153,7 @@ class EnergiebeheerConfigFlow(ConfigFlow, domain=DOMAIN):
                 self, user_input[CONF_FRANK_EMAIL], user_input[CONF_FRANK_PASSWORD]
             )
             if error is None:
-                return self.async_update_reload_and_abort(self._get_reauth_entry(), data_updates=tokens)
+                return self.async_update_and_abort(self._get_reauth_entry(), data_updates=tokens)
             errors["base"] = error
         return self.async_show_form(step_id="reauth_confirm", data_schema=_frank_schema(True), errors=errors)
 

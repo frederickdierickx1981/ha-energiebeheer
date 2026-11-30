@@ -41,3 +41,5 @@ async def async_unload_entry(hass: HomeAssistant, entry: EnergiebeheerConfigEntr
 async def _async_update_listener(hass: HomeAssistant, entry: EnergiebeheerConfigEntry) -> None:
     if _signature(entry) != entry.runtime_data.signature:
         await hass.config_entries.async_reload(entry.entry_id)
+    else:
+        entry.runtime_data.frank_login_changed()
