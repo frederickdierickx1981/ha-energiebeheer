@@ -792,7 +792,7 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
     ) -> tuple[str, dict[str, str]]:
         """Planning overrides the manual mode (5.4); returns the mode and reason renames."""
         s = self.settings
-        if plan is None or not connected:
+        if plan is None or not connected or s.mode == MODE_OFF:  # "uit" always stops, also with a plan
             self._plan_lock = None
             return s.mode, {}
         if (session or 0.0) < s.buffer_kwh:

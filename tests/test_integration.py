@@ -167,6 +167,12 @@ async def test_charger_dry_run_then_control(hass: HomeAssistant) -> None:
         "select", "select_option", {"entity_id": "select.laden_planning", "option": "auto_tarief"}, blocking=True
     )
     await hass.async_block_till_done()
+    assert hass.states.get("sensor.laad_reden").state == "uit"  # "uit" wins over the planning
+
+    await hass.services.async_call(
+        "select", "select_option", {"entity_id": "select.laden_modus", "option": "zon"}, blocking=True
+    )
+    await hass.async_block_till_done()
     assert hass.states.get("sensor.laad_reden").state in ("gepland", "piekgrens")
     plan = hass.states.get("sensor.laadplan")
     assert plan.state != "unavailable"
