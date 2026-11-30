@@ -21,6 +21,4 @@ def device_info(entry: ConfigEntry, device: str) -> DeviceInfo:
     if manufacturer:
         info["manufacturer"] = manufacturer
         info["model"] = model
-    if device != "main":
-        info["via_device"] = (DOMAIN, f"{entry.entry_id}_main")
     return info
