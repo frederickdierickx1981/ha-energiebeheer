@@ -1,0 +1,263 @@
+"""Sensors: measurements (5.1), peak (5.2) and energy counters (MT-06)."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from homeassistant.components.sensor import (
+    SensorDeviceClass,
+    SensorEntity,
+    SensorEntityDescription,
+    SensorStateClass,
+)
+from homeassistant.const import (
+    UnitOfElectricCurrent,
+    UnitOfEnergy,
+    UnitOfPower,
+)
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.typing import StateType
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
+
+from . import EnergiebeheerConfigEntry
+from .const import SOURCE_AMTRON, SOURCE_APS, SOURCE_SMA
+from .coordinator import EnergiebeheerCoordinator, EnergyData
+from .devices.amtron import STATES as AMTRON_STATES
+from .entity import device_info
+
+
+@dataclass(frozen=True, kw_only=True)
+class EbSensorDescription(SensorEntityDescription):
+    value_fn: Callable[[EnergyData], StateType]
+    available_fn: Callable[[EnergyData], bool] = lambda d: True
+    attrs_fn: Callable[[EnergyData], dict[str, Any]] | None = None
+    device: str = "main"
+    source: str | None = None
+
+
+def _iso(value: Any) -> str | None:
+    return value.isoformat() if value is not None else None
+
+
+def _power(key: str, value_fn, available_fn=lambda d: True, device="main", source=None, **kw):
+    return EbSensorDescription(
+        key=key,
+        translation_key=key,
+        native_unit_of_measurement=UnitOfPower.WATT,
+        device_class=SensorDeviceClass.POWER,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        value_fn=value_fn,
+        available_fn=available_fn,
+        device=device,
+        source=source,
+        **kw,
+    )
+
+
+def _kw(key: str, value_fn, **kw):
+    return EbSensorDescription(
+        key=key,
+        translation_key=key,
+        native_unit_of_measurement=UnitOfPower.KILO_WATT,
+        device_class=SensorDeviceClass.POWER,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=2,
+        value_fn=value_fn,
+        **kw,
+    )
+
+
+def _energy(key: str, value_fn, available_fn=lambda d: True, device="main", source=None):
+    return EbSensorDescription(
+        key=key,
+        translation_key=key,
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        device_class=SensorDeviceClass.ENERGY,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        suggested_display_precision=2,
+        value_fn=value_fn,
+        available_fn=available_fn,
+        device=device,
+        source=source,
+    )
+
+
+SENSORS: tuple[EbSensorDescription, ...] = (
+    _power("net_vermogen", lambda d: d.p_net, lambda d: d.p_net is not None),
+    _power(
+        "pv_sma_vermogen",
+        lambda d: d.sma.power_w if d.sma else None,
+        lambda d: d.sma is not None,
+        device=SOURCE_SMA,
+        source=SOURCE_SMA,
+    ),
+    _power(
+        "pv_apsystems_vermogen",
+        lambda d: d.aps.power_w if d.aps else None,
+        lambda d: d.aps is not None,
+        device=SOURCE_APS,
+        source=SOURCE_APS,
+    ),
+    _power("pv_totaal_vermogen", lambda d: d.p_pv, lambda d: d.p_pv is not None),
+    _power(
+        "laadpaal_vermogen",
+        lambda d: d.amtron.power_w if d.amtron else None,
+        lambda d: d.amtron is not None,
+        device=SOURCE_AMTRON,
+        source=SOURCE_AMTRON,
+    ),
+    _power("huis_vermogen", lambda d: d.p_house, lambda d: d.p_house is not None),
+    _power("zonneoverschot", lambda d: d.p_surplus, lambda d: d.p_surplus is not None),
+    _power(
+        "toegelaten_laadvermogen",
+        lambda d: d.allowed_charge_w,
+        lambda d: d.allowed_charge_w is not None,
+    ),
+    _kw(
+        "kwartier_gemiddelde",
+        lambda d: d.quarter_avg_kw,
+        attrs_fn=lambda d: {
+            "kwartier_start": _iso(d.quarter_start),
+            "energie_wh": round(d.quarter_energy_wh, 1),
+            "resterend_s": round(d.quarter_rest_s),
+        },
+    ),
+    _kw("kwartier_prognose", lambda d: d.quarter_projected_kw),
+    _kw(
+        "vorig_kwartier",
+        lambda d: d.last_quarter_kw,
+        attrs_fn=lambda d: {"kwartier_start": _iso(d.last_quarter_start)},
+    ),
+    _kw(
+        "maandpiek",
+        lambda d: d.month_peak_kw,
+        attrs_fn=lambda d: {
+            "tijdstip": _iso(d.month_peak_at),
+            "niko_maandpiek_kw": d.niko_month_peak_kw,
+            "verschil_met_niko_kw": (
+                round(d.month_peak_kw - d.niko_month_peak_kw, 3)
+                if d.niko_month_peak_kw is not None
+                else None
+            ),
+            "historiek": d.peak_history,
+        },
+    ),
+    _kw("piekgrens_actief", lambda d: d.peak_limit_kw),
+    EbSensorDescription(
+        key="piek_budget_rest",
+        translation_key="piek_budget_rest",
+        native_unit_of_measurement=UnitOfEnergy.WATT_HOUR,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        value_fn=lambda d: d.budget_rest_wh,
+    ),
+    EbSensorDescription(
+        key="zekering_laadstroom",
+        translation_key="zekering_laadstroom",
+        native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,
+        device_class=SensorDeviceClass.CURRENT,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+        value_fn=lambda d: d.fuse_current_a,
+        available_fn=lambda d: d.fuse_current_a is not None,
+    ),
+    EbSensorDescription(
+        key="laadpaal_status",
+        translation_key="laadpaal_status",
+        device_class=SensorDeviceClass.ENUM,
+        options=AMTRON_STATES,
+        value_fn=lambda d: d.amtron.state if d.amtron else None,
+        available_fn=lambda d: d.amtron is not None,
+        attrs_fn=lambda d: (
+            {
+                "stroom_l1": d.amtron.currents_a[0],
+                "stroom_l2": d.amtron.currents_a[1],
+                "stroom_l3": d.amtron.currents_a[2],
+                "actieve_fasen": d.amtron.active_phases,
+                "fasen_instelling": d.amtron.phases_setting,
+                "stroomlimiet_a": d.amtron.current_limit_a,
+            }
+            if d.amtron
+            else {}
+        ),
+        device=SOURCE_AMTRON,
+        source=SOURCE_AMTRON,
+    ),
+    _energy("net_afname_energie", lambda d: d.import_kwh),
+    _energy("net_injectie_energie", lambda d: d.export_kwh),
+    _energy(
+        "pv_sma_energie",
+        lambda d: d.device_energy_kwh.get(SOURCE_SMA),
+        lambda d: SOURCE_SMA in d.device_energy_kwh,
+        device=SOURCE_SMA,
+        source=SOURCE_SMA,
+    ),
+    _energy(
+        "pv_apsystems_energie",
+        lambda d: d.device_energy_kwh.get(SOURCE_APS),
+        lambda d: SOURCE_APS in d.device_energy_kwh,
+        device=SOURCE_APS,
+        source=SOURCE_APS,
+    ),
+    _energy(
+        "laadpaal_energie",
+        lambda d: d.device_energy_kwh.get(SOURCE_AMTRON),
+        lambda d: SOURCE_AMTRON in d.device_energy_kwh,
+        device=SOURCE_AMTRON,
+        source=SOURCE_AMTRON,
+    ),
+)
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: EnergiebeheerConfigEntry,
+    async_add_entities: AddEntitiesCallback,
+) -> None:
+    coordinator = entry.runtime_data
+    configured = {
+        SOURCE_SMA: coordinator.sma is not None,
+        SOURCE_APS: coordinator.aps is not None,
+        SOURCE_AMTRON: coordinator.amtron is not None,
+    }
+    async_add_entities(
+        EbSensor(coordinator, entry, desc)
+        for desc in SENSORS
+        if desc.source is None or configured[desc.source]
+    )
+
+
+class EbSensor(CoordinatorEntity[EnergiebeheerCoordinator], SensorEntity):
+    _attr_has_entity_name = True
+    entity_description: EbSensorDescription
+
+    def __init__(
+        self,
+        coordinator: EnergiebeheerCoordinator,
+        entry: EnergiebeheerConfigEntry,
+        description: EbSensorDescription,
+    ) -> None:
+        super().__init__(coordinator)
+        self.entity_description = description
+        self.entity_id = f"sensor.{description.key}"
+        self._attr_unique_id = f"{entry.entry_id}_{description.key}"
+        self._attr_device_info = device_info(entry, description.device)
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.entity_description.available_fn(self.coordinator.data)
+
+    @property
+    def native_value(self) -> StateType:
+        value = self.entity_description.value_fn(self.coordinator.data)
+        return round(value, 4) if isinstance(value, float) else value
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        if self.entity_description.attrs_fn is None:
+            return None
+        return self.entity_description.attrs_fn(self.coordinator.data)

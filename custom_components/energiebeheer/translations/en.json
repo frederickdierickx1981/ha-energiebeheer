@@ -1,0 +1,99 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Energiebeheer",
+        "description": "Grid metering via the Niko sensors, PV and charger directly. Leave a host empty to skip that device. This version only reads and never controls anything.",
+        "data": {
+          "grid_import_entity": "Grid import (sensor, W)",
+          "grid_export_entity": "Grid export (sensor, W)",
+          "niko_peak_entity": "Niko monthly peak (sensor, for comparison)",
+          "sma_host": "SMA Sunny Boy: IP address or hostname",
+          "sma_port": "SMA: Modbus port",
+          "sma_unit": "SMA: Modbus unit ID",
+          "aps_host": "APsystems EZ1: IP address or hostname",
+          "amtron_host": "AMTRON charger: IP address or hostname",
+          "amtron_port": "AMTRON: Modbus port",
+          "amtron_unit": "AMTRON: Modbus unit ID",
+          "main_fuse_a": "Main fuse per phase (A)",
+          "scan_interval": "Poll interval (s)",
+          "stale_timeout": "Grid reading stale after (s)"
+        }
+      }
+    },
+    "error": {
+      "invalid_host": "Invalid IP address or hostname.",
+      "same_entity": "Import and export must be different sensors."
+    },
+    "abort": {
+      "already_configured": "Energiebeheer is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Energiebeheer",
+        "description": "Leave a host empty to skip that device.",
+        "data": {
+          "grid_import_entity": "Grid import (sensor, W)",
+          "grid_export_entity": "Grid export (sensor, W)",
+          "niko_peak_entity": "Niko monthly peak (sensor, for comparison)",
+          "sma_host": "SMA Sunny Boy: IP address or hostname",
+          "sma_port": "SMA: Modbus port",
+          "sma_unit": "SMA: Modbus unit ID",
+          "aps_host": "APsystems EZ1: IP address or hostname",
+          "amtron_host": "AMTRON charger: IP address or hostname",
+          "amtron_port": "AMTRON: Modbus port",
+          "amtron_unit": "AMTRON: Modbus unit ID",
+          "main_fuse_a": "Main fuse per phase (A)",
+          "scan_interval": "Poll interval (s)",
+          "stale_timeout": "Grid reading stale after (s)"
+        }
+      }
+    },
+    "error": {
+      "invalid_host": "Invalid IP address or hostname.",
+      "same_entity": "Import and export must be different sensors."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "net_vermogen": { "name": "Grid power" },
+      "pv_sma_vermogen": { "name": "PV SMA power" },
+      "pv_apsystems_vermogen": { "name": "PV APsystems power" },
+      "pv_totaal_vermogen": { "name": "PV total power" },
+      "laadpaal_vermogen": { "name": "Charger power" },
+      "huis_vermogen": { "name": "House power" },
+      "zonneoverschot": { "name": "Solar surplus" },
+      "toegelaten_laadvermogen": { "name": "Allowed charge power" },
+      "kwartier_gemiddelde": { "name": "Quarter average" },
+      "kwartier_prognose": { "name": "Quarter forecast" },
+      "vorig_kwartier": { "name": "Previous quarter" },
+      "maandpiek": { "name": "Monthly peak" },
+      "piekgrens_actief": { "name": "Active peak limit" },
+      "piek_budget_rest": { "name": "Remaining peak budget" },
+      "zekering_laadstroom": { "name": "Charge current by fuse" },
+      "laadpaal_status": {
+        "name": "Charger status",
+        "state": {
+          "niet_aangesloten": "Disconnected",
+          "aangesloten": "Connected",
+          "laden": "Charging",
+          "fout": "Error"
+        }
+      },
+      "net_afname_energie": { "name": "Grid import energy" },
+      "net_injectie_energie": { "name": "Grid export energy" },
+      "pv_sma_energie": { "name": "PV SMA production" },
+      "pv_apsystems_energie": { "name": "PV APsystems production" },
+      "laadpaal_energie": { "name": "Charger energy" }
+    },
+    "number": {
+      "piekgrens": { "name": "Peak limit" },
+      "piek_marge": { "name": "Peak margin" }
+    },
+    "switch": {
+      "dynamische_piek": { "name": "Dynamic peak" }
+    }
+  }
+}

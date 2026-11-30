@@ -1,0 +1,99 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Energiebeheer",
+        "description": "Netmeting via de Niko-sensoren, PV en laadpaal rechtstreeks. Laat een host leeg om dat toestel niet te koppelen. Deze versie leest enkel uit en stuurt niets aan.",
+        "data": {
+          "grid_import_entity": "Afname van het net (sensor, W)",
+          "grid_export_entity": "Injectie in het net (sensor, W)",
+          "niko_peak_entity": "Maandpiek van Niko (sensor, ter vergelijking)",
+          "sma_host": "SMA Sunny Boy: IP-adres of hostname",
+          "sma_port": "SMA: Modbus-poort",
+          "sma_unit": "SMA: Modbus unit-ID",
+          "aps_host": "APsystems EZ1: IP-adres of hostname",
+          "amtron_host": "AMTRON laadpaal: IP-adres of hostname",
+          "amtron_port": "AMTRON: Modbus-poort",
+          "amtron_unit": "AMTRON: Modbus unit-ID",
+          "main_fuse_a": "Hoofdzekering per fase (A)",
+          "scan_interval": "Uitleesinterval (s)",
+          "stale_timeout": "Netmeting verouderd na (s)"
+        }
+      }
+    },
+    "error": {
+      "invalid_host": "Ongeldig IP-adres of hostname.",
+      "same_entity": "Afname en injectie moeten verschillende sensoren zijn."
+    },
+    "abort": {
+      "already_configured": "Energiebeheer is al ingesteld."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Energiebeheer",
+        "description": "Laat een host leeg om dat toestel niet te koppelen.",
+        "data": {
+          "grid_import_entity": "Afname van het net (sensor, W)",
+          "grid_export_entity": "Injectie in het net (sensor, W)",
+          "niko_peak_entity": "Maandpiek van Niko (sensor, ter vergelijking)",
+          "sma_host": "SMA Sunny Boy: IP-adres of hostname",
+          "sma_port": "SMA: Modbus-poort",
+          "sma_unit": "SMA: Modbus unit-ID",
+          "aps_host": "APsystems EZ1: IP-adres of hostname",
+          "amtron_host": "AMTRON laadpaal: IP-adres of hostname",
+          "amtron_port": "AMTRON: Modbus-poort",
+          "amtron_unit": "AMTRON: Modbus unit-ID",
+          "main_fuse_a": "Hoofdzekering per fase (A)",
+          "scan_interval": "Uitleesinterval (s)",
+          "stale_timeout": "Netmeting verouderd na (s)"
+        }
+      }
+    },
+    "error": {
+      "invalid_host": "Ongeldig IP-adres of hostname.",
+      "same_entity": "Afname en injectie moeten verschillende sensoren zijn."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "net_vermogen": { "name": "Net vermogen" },
+      "pv_sma_vermogen": { "name": "PV SMA vermogen" },
+      "pv_apsystems_vermogen": { "name": "PV APsystems vermogen" },
+      "pv_totaal_vermogen": { "name": "PV totaal vermogen" },
+      "laadpaal_vermogen": { "name": "Laadpaal vermogen" },
+      "huis_vermogen": { "name": "Huis vermogen" },
+      "zonneoverschot": { "name": "Zonneoverschot" },
+      "toegelaten_laadvermogen": { "name": "Toegelaten laadvermogen" },
+      "kwartier_gemiddelde": { "name": "Kwartiergemiddelde" },
+      "kwartier_prognose": { "name": "Kwartierprognose" },
+      "vorig_kwartier": { "name": "Vorig kwartier" },
+      "maandpiek": { "name": "Maandpiek" },
+      "piekgrens_actief": { "name": "Actieve piekgrens" },
+      "piek_budget_rest": { "name": "Resterend piekbudget" },
+      "zekering_laadstroom": { "name": "Laadstroom volgens zekering" },
+      "laadpaal_status": {
+        "name": "Laadpaal status",
+        "state": {
+          "niet_aangesloten": "Niet aangesloten",
+          "aangesloten": "Aangesloten",
+          "laden": "Laden",
+          "fout": "Fout"
+        }
+      },
+      "net_afname_energie": { "name": "Net afname" },
+      "net_injectie_energie": { "name": "Net injectie" },
+      "pv_sma_energie": { "name": "PV SMA productie" },
+      "pv_apsystems_energie": { "name": "PV APsystems productie" },
+      "laadpaal_energie": { "name": "Laadpaal energie" }
+    },
+    "number": {
+      "piekgrens": { "name": "Piekgrens" },
+      "piek_marge": { "name": "Piekmarge" }
+    },
+    "switch": {
+      "dynamische_piek": { "name": "Dynamische piek" }
+    }
+  }
+}

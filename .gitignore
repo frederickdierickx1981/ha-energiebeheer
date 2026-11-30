@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+
+# Private: never publish
+.vscode/
+requirements.md
+frank_test.py
+scan_network.py
