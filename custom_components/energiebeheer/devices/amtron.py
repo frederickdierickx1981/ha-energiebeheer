@@ -1,4 +1,4 @@
-"""Mennekes AMTRON 4You (Bender CC612/613 controller), Modbus TCP, read-only.
+"""Mennekes AMTRON 4You (Bender CC612/613 controller), Modbus TCP.
 
 Register addresses follow the Bender/Mennekes Modbus TCP server documentation
 (the same registers evcc uses). Registers 720/730/740 are never read: the
@@ -19,6 +19,7 @@ REG_HEMS_CURRENT_LIMIT = 1000  # A
 REG_HEMS_POWER_LIMIT = 1002  # W, <= 3725 means 1 phase
 
 POWER_LIMIT_1P = 3725
+POWER_LIMIT_3P = 0xFFFF
 
 STATE_DISCONNECTED = "niet_aangesloten"
 STATE_CONNECTED = "aangesloten"
@@ -52,6 +53,15 @@ class AmtronReading:
 class AmtronCharger:
     def __init__(self, client: ModbusTcpClient) -> None:
         self.client = client
+
+    async def set_current(self, current_a: int) -> None:
+        """0 A pauses charging; otherwise 6-16 A."""
+        await self.client.write_registers(REG_HEMS_CURRENT_LIMIT, [int(current_a)])
+
+    async def set_phases(self, phases: int) -> None:
+        await self.client.write_registers(
+            REG_HEMS_POWER_LIMIT, [POWER_LIMIT_1P if phases == 1 else POWER_LIMIT_3P]
+        )
 
     async def read(self) -> AmtronReading:
         state = _CP_STATES.get(u16(await self.client.read_holding(REG_CP_STATE, 1)), STATE_ERROR)

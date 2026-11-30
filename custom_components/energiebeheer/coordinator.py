@@ -1,10 +1,10 @@
-"""Coordinator: reads all sources, computes F1-F6 and tracks the quarter peak."""
+"""Coordinator: reads all sources, computes F1-F9, fetches prices and drives the charger."""
 
 from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 import logging
 from typing import Any
 
@@ -31,6 +31,10 @@ from .const import (
     CONF_SMA_PORT,
     CONF_SMA_UNIT,
     CONF_STALE_TIMEOUT,
+    CHARGER_KEEPALIVE,
+    DATA_FRANK_AUTH,
+    DATA_FRANK_REFRESH,
+    DATA_FRANK_SITE,
     DEFAULT_AMTRON_UNIT,
     DEFAULT_MAIN_FUSE,
     DEFAULT_MODBUS_PORT,
@@ -40,14 +44,20 @@ from .const import (
     DEFAULT_SMA_UNIT,
     DEFAULT_STALE_TIMEOUT,
     DOMAIN,
+    PRICE_REFRESH,
+    PRICE_RETRY,
+    PRICE_SOURCE_CUSTOMER,
+    PRICE_SOURCE_PUBLIC,
     SOURCE_AMTRON,
     SOURCE_APS,
     SOURCE_SMA,
     STORAGE_VERSION,
 )
-from .devices.amtron import AmtronCharger, AmtronReading
+from .devices.amtron import STATE_CHARGING, STATE_CONNECTED, AmtronCharger, AmtronReading
 from .devices.apsystems import ApsReading, ApsystemsEz1
 from .devices.sma import SmaInverter, SmaReading
+from .frank import FrankAuthError, FrankClient, FrankError, FrankTokens
+from .logic.charge import MODE_FAST, ChargeCommand, ChargeController, ChargeInputs
 from .logic.energy import RiemannCounter
 from .logic.peak import (
     PeakTracker,
@@ -57,7 +67,16 @@ from .logic.peak import (
     effective_limit_kw,
     fuse_charge_current_a,
 )
-from .modbus import ModbusTcpClient
+from .logic.prices import (
+    PriceSlot,
+    Tariffs,
+    advice,
+    cheapest_window,
+    consumption_price,
+    injection_price,
+    slot_at,
+)
+from .modbus import ModbusError, ModbusTcpClient
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -68,10 +87,17 @@ def entry_config(entry: ConfigEntry) -> dict[str, Any]:
 
 
 @dataclass
-class PeakSettings:
+class Settings:
+    """Values set through the number/select/switch entities."""
+
     limit_kw: float = DEFAULT_PEAK_LIMIT_KW
     margin_pct: float = DEFAULT_PEAK_MARGIN_PCT
     dynamic: bool = False
+    min_a: float = 6
+    max_a: float = 16
+    mode: str = MODE_FAST
+    dry_run: bool = True
+    tariffs: Tariffs = field(default_factory=Tariffs)
 
 
 @dataclass
@@ -106,6 +132,15 @@ class EnergyData:
     export_kwh: float = 0.0
     device_energy_kwh: dict[str, float] = field(default_factory=dict)
     reachable: dict[str, bool] = field(default_factory=dict)
+    price_now: float | None = None
+    injection_now: float | None = None
+    price_source: str | None = None
+    prices: list[dict[str, Any]] = field(default_factory=list)
+    cheapest_start: datetime | None = None
+    cheapest_avg: float | None = None
+    advice: str | None = None
+    charge: ChargeCommand | None = None
+    dry_run: bool = True
 
 
 class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
@@ -122,7 +157,8 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
             name=DOMAIN,
             update_interval=timedelta(seconds=cfg.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)),
         )
-        self.settings = PeakSettings()
+        self.settings = Settings()
+        self.signature: dict[str, Any] = {}
         self._grid_import: str = cfg[CONF_GRID_IMPORT]
         self._grid_export: str = cfg[CONF_GRID_EXPORT]
         self._niko_peak: str | None = cfg.get(CONF_NIKO_PEAK)
@@ -136,6 +172,18 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
         self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
         self._unsub_grid: Any = None
         self._reachable: dict[str, bool] = {}
+
+        self.frank = FrankClient(async_get_clientsession(hass))
+        self._slots: list[PriceSlot] = []
+        self._price_source: str | None = None
+        self._price_fetched: datetime | None = None
+        self._price_task: asyncio.Task | None = None
+        self._reauth_started = False
+
+        self.controller = ChargeController()
+        self._written_current: int | None = None
+        self._written_phases: int | None = None
+        self._written_at: datetime | None = None
 
         self.sma = (
             SmaInverter(
@@ -180,6 +228,8 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
         if self._unsub_grid:
             self._unsub_grid()
             self._unsub_grid = None
+        if self._price_task and not self._price_task.done():
+            self._price_task.cancel()
         await self._store.async_save(self._state_to_save())
         for device in (self.sma, self.amtron):
             if device is not None:
@@ -293,6 +343,9 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
             allowed = charge_power_cap_w(peak_room, fuse)
 
         self._store.async_delay_save(self._state_to_save, 60)
+        self._maybe_fetch_prices(now)
+        price_data = self._price_data(now, p_surplus)
+        charge = await self._control(now, amtron, p_net, p_surplus, allowed)
         last_q = self.peak.last_quarter
         return EnergyData(
             p_import=p_import,
@@ -325,4 +378,165 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
             export_kwh=self.export_counter.total_kwh,
             device_energy_kwh=dict(self.device_energy_kwh),
             reachable=dict(self._reachable),
+            charge=charge,
+            dry_run=self.settings.dry_run,
+            **price_data,
         )
+
+    # --- prices (TR-01, TR-05..07) ---
+
+    def _maybe_fetch_prices(self, now: datetime) -> None:
+        if self._price_task is not None and not self._price_task.done():
+            return
+        if self._price_fetched is not None:
+            age = (now - self._price_fetched).total_seconds()
+            local = dt_util.as_local(now)
+            tomorrow = local.date() + timedelta(days=1)
+            missing_tomorrow = local.time() >= time(13, 0) and not any(
+                dt_util.as_local(s.start).date() == tomorrow for s in self._slots
+            )
+            if age < (PRICE_RETRY if missing_tomorrow else PRICE_REFRESH):
+                return
+        self._price_fetched = now
+        self._price_task = self.config_entry.async_create_background_task(
+            self.hass, self._fetch_prices(), "energiebeheer_prices"
+        )
+
+    def _tokens(self) -> FrankTokens | None:
+        data = self.config_entry.data
+        if not data.get(DATA_FRANK_AUTH) or not data.get(DATA_FRANK_SITE):
+            return None
+        return FrankTokens(data[DATA_FRANK_AUTH], data.get(DATA_FRANK_REFRESH, ""))
+
+    def _store_tokens(self, tokens: FrankTokens) -> None:
+        self.hass.config_entries.async_update_entry(
+            self.config_entry,
+            data={**self.config_entry.data, DATA_FRANK_AUTH: tokens.auth, DATA_FRANK_REFRESH: tokens.refresh},
+        )
+
+    def _request_login(self, why: str) -> None:
+        if not self._reauth_started:
+            _LOGGER.warning("Frank-login nodig (%s); tot dan publieke BE-prijzen", why)
+            self._reauth_started = True
+            self.config_entry.async_start_reauth(self.hass)
+
+    async def _customer_prices(self, days: list) -> list[PriceSlot] | None:
+        tokens = self._tokens()
+        if tokens is None:
+            self._request_login("geen login")
+            return None
+        site = self.config_entry.data[DATA_FRANK_SITE]
+        for attempt in (1, 2):
+            try:
+                slots: list[PriceSlot] = []
+                for day in days:
+                    slots += await self.frank.customer_prices(tokens.auth, site, day)
+                return slots
+            except FrankAuthError as err:
+                if attempt == 2 or not tokens.refresh:
+                    self._request_login(str(err))
+                    return None
+                try:
+                    tokens = await self.frank.renew(tokens)
+                except FrankError as renew_err:
+                    self._request_login(str(renew_err))
+                    return None
+                self._store_tokens(tokens)
+        return None
+
+    async def _fetch_prices(self) -> None:
+        today = dt_util.now().date()
+        days = [today, today + timedelta(days=1)]
+        try:
+            slots = await self._customer_prices(days)
+            source = PRICE_SOURCE_CUSTOMER
+            if not slots:
+                slots, source = [], PRICE_SOURCE_PUBLIC
+                for day in days:
+                    slots += await self.frank.public_prices(day)
+        except FrankError as err:
+            _LOGGER.warning("Frank-prijzen niet opgehaald: %s", err)
+            return
+        if slots:
+            self._slots = sorted({s.start: s for s in slots}.values(), key=lambda s: s.start)
+            self._price_source = source
+            await self.async_request_refresh()
+
+    def _price_data(self, now: datetime, surplus_w: float | None) -> dict[str, Any]:
+        tariffs = self.settings.tariffs
+        slots = [s for s in self._slots if s.end > now - timedelta(hours=24)]
+        current = slot_at(slots, now)
+        window = cheapest_window(slots, now, tariffs)
+        return {
+            "price_now": consumption_price(current, tariffs) if current else None,
+            "injection_now": injection_price(current, tariffs) if current else None,
+            "price_source": self._price_source,
+            "prices": [
+                {
+                    "start": s.start.isoformat(),
+                    "einde": s.end.isoformat(),
+                    "afname": round(consumption_price(s, tariffs), 5),
+                    "injectie": round(injection_price(s, tariffs), 5),
+                }
+                for s in slots
+            ],
+            "cheapest_start": window[0] if window else None,
+            "cheapest_avg": window[1] if window else None,
+            "advice": advice(slots, now, tariffs, surplus_w),
+        }
+
+    # --- charger control (5.3, 5.5) ---
+
+    async def _control(
+        self,
+        now: datetime,
+        amtron: AmtronReading | None,
+        p_net: float | None,
+        p_surplus: float | None,
+        allowed: float | None,
+    ) -> ChargeCommand | None:
+        if self.amtron is None or amtron is None:
+            return None
+        s = self.settings
+        previous = self.controller.last
+        cmd = self.controller.step(
+            now,
+            ChargeInputs(
+                mode=s.mode,
+                connected=amtron.state in (STATE_CONNECTED, STATE_CHARGING),
+                grid_ok=p_net is not None,
+                surplus_w=p_surplus or 0.0,
+                allowed_w=allowed or 0.0,
+                min_a=int(s.min_a),
+                max_a=int(max(s.min_a, s.max_a)),
+            ),
+        )
+        if previous is None or (cmd.current_a, cmd.phases, cmd.reason) != (
+            previous.current_a,
+            previous.phases,
+            previous.reason,
+        ):
+            _LOGGER.info(
+                "%sLaadpaal: %s A, %s fase(n), %.0f W, reden %s",
+                "[simulatie] " if s.dry_run else "",
+                cmd.current_a,
+                cmd.phases,
+                cmd.target_w,
+                cmd.reason,
+            )
+        if s.dry_run:
+            self._written_current = self._written_phases = None
+            return cmd
+        try:
+            if cmd.current_a > 0 and cmd.phases != self._written_phases:
+                await self.amtron.set_phases(cmd.phases)
+                self._written_phases = cmd.phases
+            stale = self._written_at is None or (now - self._written_at).total_seconds() >= CHARGER_KEEPALIVE
+            if cmd.current_a != self._written_current or stale:
+                await self.amtron.set_current(cmd.current_a)
+                self._written_current = cmd.current_a
+                self._written_at = now
+        except ModbusError as err:
+            _LOGGER.warning("Laadpaal niet aangestuurd: %s", err)
+            self._written_current = self._written_phases = None
+        return cmd

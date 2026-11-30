@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Energiebeheer",
-        "description": "Netmeting via de Niko-sensoren, PV en laadpaal rechtstreeks. Laat een host leeg om dat toestel niet te koppelen. Deze versie leest enkel uit en stuurt niets aan.",
+        "description": "Netmeting via de Niko-sensoren, PV en laadpaal rechtstreeks. Laat een host leeg om dat toestel niet te koppelen.",
         "data": {
           "grid_import_entity": "Afname van het net (sensor, W)",
           "grid_export_entity": "Injectie in het net (sensor, W)",
@@ -19,14 +19,33 @@
           "scan_interval": "Uitleesinterval (s)",
           "stale_timeout": "Netmeting verouderd na (s)"
         }
+      },
+      "frank": {
+        "title": "Frank Energie (België)",
+        "description": "Log in om de prijzen van je eigen contract te gebruiken. Het wachtwoord wordt niet bewaard, enkel de sessie. Laat leeg om de publieke Belgische prijzen te gebruiken.",
+        "data": {
+          "frank_email": "E-mail",
+          "frank_password": "Wachtwoord"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Frank Energie opnieuw aanmelden",
+        "description": "De Frank-sessie is verlopen of nog niet ingesteld. Tot je aanmeldt, gebruikt Energiebeheer de publieke Belgische prijzen.",
+        "data": {
+          "frank_email": "E-mail",
+          "frank_password": "Wachtwoord"
+        }
       }
     },
     "error": {
       "invalid_host": "Ongeldig IP-adres of hostname.",
-      "same_entity": "Afname en injectie moeten verschillende sensoren zijn."
+      "same_entity": "Afname en injectie moeten verschillende sensoren zijn.",
+      "invalid_auth": "Aanmelden bij Frank Energie mislukt: controleer e-mail en wachtwoord.",
+      "cannot_connect": "Frank Energie is niet bereikbaar."
     },
     "abort": {
-      "already_configured": "Energiebeheer is al ingesteld."
+      "already_configured": "Energiebeheer is al ingesteld.",
+      "reauth_successful": "Aangemeld bij Frank Energie."
     }
   },
   "options": {
@@ -86,14 +105,60 @@
       "net_injectie_energie": { "name": "Net injectie" },
       "pv_sma_energie": { "name": "PV SMA productie" },
       "pv_apsystems_energie": { "name": "PV APsystems productie" },
-      "laadpaal_energie": { "name": "Laadpaal energie" }
+      "laadpaal_energie": { "name": "Laadpaal energie" },
+      "stroomprijs_afname": { "name": "Stroomprijs afname" },
+      "stroomprijs_injectie": { "name": "Stroomprijs injectie" },
+      "goedkoopste_2u_start": { "name": "Goedkoopste 2 uur" },
+      "goedkoopste_2u_prijs": { "name": "Prijs goedkoopste 2 uur" },
+      "prijsadvies": {
+        "name": "Prijsadvies",
+        "state": {
+          "ideaal": "Ideaal (zon)",
+          "goed": "Goed moment",
+          "normaal": "Wacht liefst even",
+          "duur": "Duur"
+        }
+      },
+      "laad_doelstroom": { "name": "Laadstroom doel" },
+      "laad_reden": {
+        "name": "Laadsturing",
+        "state": {
+          "uit": "Uit",
+          "geen_auto": "Geen auto",
+          "wacht_op_zon": "Wacht op zon",
+          "zon": "Laden op zon",
+          "minimum": "Minimum + zon",
+          "snel": "Snel laden",
+          "piekgrens": "Begrensd door piekgrens",
+          "netmeting_weg": "Netmeting weg: minimum"
+        }
+      }
     },
     "number": {
       "piekgrens": { "name": "Piekgrens" },
-      "piek_marge": { "name": "Piekmarge" }
+      "piek_marge": { "name": "Piekmarge" },
+      "laad_min_stroom": { "name": "Minimale laadstroom" },
+      "laad_max_stroom": { "name": "Maximale laadstroom" },
+      "tarief_netkost": { "name": "Nettarief afname" },
+      "tarief_accijns": { "name": "Bijzondere accijns" },
+      "tarief_groenestroom": { "name": "Groenestroomcertificaten" },
+      "tarief_wkk": { "name": "WKK-certificaten" },
+      "tarief_injectiekost": { "name": "Injectiekost" }
+    },
+    "select": {
+      "laden_modus": {
+        "name": "Laadmodus",
+        "state": {
+          "uit": "Uit",
+          "zon": "Zon",
+          "min_zon": "Min + Zon",
+          "snel": "Snel"
+        }
+      }
     },
     "switch": {
-      "dynamische_piek": { "name": "Dynamische piek" }
+      "dynamische_piek": { "name": "Dynamische piek" },
+      "laadsturing_simulatie": { "name": "Laadsturing simulatie (dry-run)" }
     }
   }
 }

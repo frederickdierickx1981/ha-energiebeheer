@@ -27,6 +27,10 @@ from .const import SOURCE_AMTRON, SOURCE_APS, SOURCE_SMA
 from .coordinator import EnergiebeheerCoordinator, EnergyData
 from .devices.amtron import STATES as AMTRON_STATES
 from .entity import device_info
+from .logic.charge import REASONS
+from .logic.prices import ADVICES
+
+EUR_KWH = "EUR/kWh"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -83,6 +87,18 @@ def _energy(key: str, value_fn, available_fn=lambda d: True, device="main", sour
         available_fn=available_fn,
         device=device,
         source=source,
+    )
+
+
+def _price(key: str, value_fn, **kw):
+    return EbSensorDescription(
+        key=key,
+        translation_key=key,
+        native_unit_of_measurement=EUR_KWH,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=4,
+        value_fn=value_fn,
+        **kw,
     )
 
 
@@ -213,6 +229,67 @@ SENSORS: tuple[EbSensorDescription, ...] = (
         device=SOURCE_AMTRON,
         source=SOURCE_AMTRON,
     ),
+    _price(
+        "stroomprijs_afname",
+        lambda d: d.price_now,
+        available_fn=lambda d: d.price_now is not None,
+        attrs_fn=lambda d: {"bron": d.price_source, "prijzen": d.prices},
+    ),
+    _price(
+        "stroomprijs_injectie",
+        lambda d: d.injection_now,
+        available_fn=lambda d: d.injection_now is not None,
+    ),
+    EbSensorDescription(
+        key="goedkoopste_2u_start",
+        translation_key="goedkoopste_2u_start",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value_fn=lambda d: d.cheapest_start,
+        available_fn=lambda d: d.cheapest_start is not None,
+    ),
+    _price(
+        "goedkoopste_2u_prijs",
+        lambda d: d.cheapest_avg,
+        available_fn=lambda d: d.cheapest_avg is not None,
+    ),
+    EbSensorDescription(
+        key="prijsadvies",
+        translation_key="prijsadvies",
+        device_class=SensorDeviceClass.ENUM,
+        options=ADVICES,
+        value_fn=lambda d: d.advice,
+        available_fn=lambda d: d.advice is not None,
+    ),
+    EbSensorDescription(
+        key="laad_doelstroom",
+        translation_key="laad_doelstroom",
+        native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,
+        device_class=SensorDeviceClass.CURRENT,
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d: d.charge.current_a if d.charge else None,
+        available_fn=lambda d: d.charge is not None,
+        attrs_fn=lambda d: (
+            {
+                "fasen": d.charge.phases,
+                "doelvermogen_w": round(d.charge.target_w),
+                "simulatie": d.dry_run,
+            }
+            if d.charge
+            else {}
+        ),
+        device=SOURCE_AMTRON,
+        source=SOURCE_AMTRON,
+    ),
+    EbSensorDescription(
+        key="laad_reden",
+        translation_key="laad_reden",
+        device_class=SensorDeviceClass.ENUM,
+        options=REASONS,
+        value_fn=lambda d: d.charge.reason if d.charge else None,
+        available_fn=lambda d: d.charge is not None,
+        device=SOURCE_AMTRON,
+        source=SOURCE_AMTRON,
+    ),
 )
 
 
@@ -236,6 +313,7 @@ async def async_setup_entry(
 
 class EbSensor(CoordinatorEntity[EnergiebeheerCoordinator], SensorEntity):
     _attr_has_entity_name = True
+    _unrecorded_attributes = frozenset({"prijzen", "historiek"})
     entity_description: EbSensorDescription
 
     def __init__(
@@ -257,7 +335,7 @@ class EbSensor(CoordinatorEntity[EnergiebeheerCoordinator], SensorEntity):
     @property
     def native_value(self) -> StateType:
         value = self.entity_description.value_fn(self.coordinator.data)
-        return round(value, 4) if isinstance(value, float) else value
+        return round(value, 5) if isinstance(value, float) else value
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:

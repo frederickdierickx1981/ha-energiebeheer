@@ -29,6 +29,20 @@ DEFAULT_MAIN_FUSE = 32
 DEFAULT_PEAK_LIMIT_KW = 5.0
 DEFAULT_PEAK_MARGIN_PCT = 5.0
 
+# Frank login result, kept in entry.data only (never the password).
+CONF_FRANK_EMAIL = "frank_email"
+CONF_FRANK_PASSWORD = "frank_password"
+DATA_FRANK_AUTH = "frank_auth_token"
+DATA_FRANK_REFRESH = "frank_refresh_token"
+DATA_FRANK_SITE = "frank_site"
+
+PRICE_REFRESH = 1800  # s
+PRICE_RETRY = 600  # s, while tomorrow's prices are still missing after 13:00
+CHARGER_KEEPALIVE = 30  # s, rewrite the current limit even if unchanged
+
+PRICE_SOURCE_CUSTOMER = "klant"
+PRICE_SOURCE_PUBLIC = "publiek"
+
 SOURCE_GRID = "grid"
 SOURCE_SMA = "sma"
 SOURCE_APS = "apsystems"

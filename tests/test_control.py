@@ -1,0 +1,119 @@
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from logic.charge import (
+    MODE_FAST,
+    MODE_MIN_PV,
+    MODE_OFF,
+    MODE_PV,
+    REASON_NO_CAR,
+    REASON_NO_GRID,
+    REASON_PEAK,
+    REASON_WAIT_SUN,
+    ChargeController,
+    ChargeInputs,
+)
+from logic.prices import (
+    ADVICE_EXPENSIVE,
+    ADVICE_GOOD,
+    ADVICE_IDEAL,
+    PriceSlot,
+    Tariffs,
+    advice,
+    cheapest_window,
+    consumption_price,
+    injection_price,
+)
+
+T0 = datetime(2026, 12, 1, 0, 0, tzinfo=UTC)
+NO_ADDERS = Tariffs(network=0, excise=0, green_cert=0, chp_cert=0, injection_cost=0)
+
+
+def _slots(prices: list[float]) -> list[PriceSlot]:
+    return [
+        PriceSlot(T0 + timedelta(hours=i), T0 + timedelta(hours=i + 1), p - 0.03, p)
+        for i, p in enumerate(prices)
+    ]
+
+
+def test_prices_tr06_tr07():
+    slot = PriceSlot(T0, T0 + timedelta(hours=1), market=0.18053, market_plus=0.21365)
+    t = Tariffs()
+    assert consumption_price(slot, t) == pytest.approx(0.21365 + 0.115502)
+    assert injection_price(slot, t) == pytest.approx(0.18053 - 0.02)
+
+
+def test_cheapest_window():
+    slots = _slots([0.30, 0.20, 0.10, 0.12, 0.40, 0.05])
+    start, avg = cheapest_window(slots, T0, NO_ADDERS)
+    assert start == T0 + timedelta(hours=2)
+    assert avg == pytest.approx(0.11)
+    # a window that started in the past is still offered while it runs
+    start, _ = cheapest_window(slots, T0 + timedelta(hours=2, minutes=30), NO_ADDERS)
+    assert start == T0 + timedelta(hours=2)
+
+
+def test_advice():
+    slots = _slots([0.30, 0.20, 0.10, 0.12, 0.40, 0.05, 0.25, 0.35])
+    assert advice(slots, T0 + timedelta(hours=2, minutes=5), NO_ADDERS, 0) == ADVICE_GOOD
+    assert advice(slots, T0 + timedelta(hours=4, minutes=5), NO_ADDERS, 0) == ADVICE_EXPENSIVE
+    assert advice(slots, T0 + timedelta(hours=4), NO_ADDERS, 2500) == ADVICE_IDEAL
+    assert advice([], T0, NO_ADDERS, 0) is None
+
+
+def _inp(**kw):
+    base = dict(mode=MODE_FAST, connected=True, grid_ok=True, surplus_w=0.0, allowed_w=20000.0)
+    return ChargeInputs(**{**base, **kw})
+
+
+def test_fast_full_power():
+    cmd = ChargeController().step(T0, _inp())
+    assert (cmd.current_a, cmd.phases) == (16, 3)
+
+
+def test_off_and_no_car():
+    c = ChargeController()
+    assert c.step(T0, _inp(mode=MODE_OFF)).current_a == 0
+    cmd = c.step(T0, _inp(connected=False))
+    assert (cmd.current_a, cmd.reason) == (0, REASON_NO_CAR)
+
+
+def test_peak_limits_current_and_forces_one_phase():
+    c = ChargeController()
+    cmd = c.step(T0, _inp(allowed_w=6000))
+    assert (cmd.current_a, cmd.phases, cmd.reason) == (8, 3, REASON_PEAK)
+    cmd = c.step(T0 + timedelta(seconds=10), _inp(allowed_w=3000))
+    assert (cmd.current_a, cmd.phases) == (13, 1)  # forced down immediately, no delay
+    cmd = c.step(T0 + timedelta(seconds=20), _inp(allowed_w=1000))
+    assert (cmd.current_a, cmd.reason) == (0, REASON_PEAK)
+
+
+def test_pv_start_delay_and_stop_delay():
+    c = ChargeController(phases=1)
+    assert c.step(T0, _inp(mode=MODE_PV, surplus_w=2000)).reason == REASON_WAIT_SUN
+    cmd = c.step(T0 + timedelta(seconds=61), _inp(mode=MODE_PV, surplus_w=2000))
+    assert (cmd.current_a, cmd.phases) == (8, 1)
+    # a cloud: keep charging at the minimum until the stop delay passes
+    cmd = c.step(T0 + timedelta(seconds=70), _inp(mode=MODE_PV, surplus_w=500))
+    assert cmd.current_a == 6
+    cmd = c.step(T0 + timedelta(seconds=70 + 181), _inp(mode=MODE_PV, surplus_w=500))
+    assert cmd.current_a == 0
+
+
+def test_phase_up_switch_waits():
+    c = ChargeController(phases=1)
+    cmd = c.step(T0, _inp(mode=MODE_MIN_PV, surplus_w=6000))
+    assert cmd.phases == 1 and cmd.current_a == 16
+    cmd = c.step(T0 + timedelta(seconds=61), _inp(mode=MODE_MIN_PV, surplus_w=6000))
+    assert (cmd.phases, cmd.current_a) == (3, 8)
+
+
+def test_min_pv_keeps_minimum():
+    cmd = ChargeController(phases=1).step(T0, _inp(mode=MODE_MIN_PV, surplus_w=0))
+    assert (cmd.current_a, cmd.phases) == (6, 1)
+
+
+def test_no_grid_fails_safe_to_minimum():
+    cmd = ChargeController().step(T0, _inp(grid_ok=False))
+    assert (cmd.current_a, cmd.phases, cmd.reason) == (6, 1, REASON_NO_GRID)

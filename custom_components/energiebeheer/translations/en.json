@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Energiebeheer",
-        "description": "Grid metering via the Niko sensors, PV and charger directly. Leave a host empty to skip that device. This version only reads and never controls anything.",
+        "description": "Grid metering via the Niko sensors, PV and charger directly. Leave a host empty to skip that device.",
         "data": {
           "grid_import_entity": "Grid import (sensor, W)",
           "grid_export_entity": "Grid export (sensor, W)",
@@ -19,14 +19,33 @@
           "scan_interval": "Poll interval (s)",
           "stale_timeout": "Grid reading stale after (s)"
         }
+      },
+      "frank": {
+        "title": "Frank Energie (Belgium)",
+        "description": "Log in to use your own contract prices. The password is not stored, only the session. Leave empty to use the public Belgian prices.",
+        "data": {
+          "frank_email": "E-mail",
+          "frank_password": "Password"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Log in to Frank Energie again",
+        "description": "The Frank session expired or was never set up. Until you log in, the public Belgian prices are used.",
+        "data": {
+          "frank_email": "E-mail",
+          "frank_password": "Password"
+        }
       }
     },
     "error": {
       "invalid_host": "Invalid IP address or hostname.",
-      "same_entity": "Import and export must be different sensors."
+      "same_entity": "Import and export must be different sensors.",
+      "invalid_auth": "Frank Energie login failed: check e-mail and password.",
+      "cannot_connect": "Frank Energie is not reachable."
     },
     "abort": {
-      "already_configured": "Energiebeheer is already configured."
+      "already_configured": "Energiebeheer is already configured.",
+      "reauth_successful": "Logged in to Frank Energie."
     }
   },
   "options": {
@@ -66,9 +85,9 @@
       "huis_vermogen": { "name": "House power" },
       "zonneoverschot": { "name": "Solar surplus" },
       "toegelaten_laadvermogen": { "name": "Allowed charge power" },
-      "kwartier_gemiddelde": { "name": "Quarter average" },
-      "kwartier_prognose": { "name": "Quarter forecast" },
-      "vorig_kwartier": { "name": "Previous quarter" },
+      "kwartier_gemiddelde": { "name": "Quarter-hour average" },
+      "kwartier_prognose": { "name": "Quarter-hour forecast" },
+      "vorig_kwartier": { "name": "Previous quarter-hour" },
       "maandpiek": { "name": "Monthly peak" },
       "piekgrens_actief": { "name": "Active peak limit" },
       "piek_budget_rest": { "name": "Remaining peak budget" },
@@ -82,18 +101,64 @@
           "fout": "Error"
         }
       },
-      "net_afname_energie": { "name": "Grid import energy" },
-      "net_injectie_energie": { "name": "Grid export energy" },
+      "net_afname_energie": { "name": "Grid import" },
+      "net_injectie_energie": { "name": "Grid export" },
       "pv_sma_energie": { "name": "PV SMA production" },
       "pv_apsystems_energie": { "name": "PV APsystems production" },
-      "laadpaal_energie": { "name": "Charger energy" }
+      "laadpaal_energie": { "name": "Charger energy" },
+      "stroomprijs_afname": { "name": "Electricity price import" },
+      "stroomprijs_injectie": { "name": "Electricity price export" },
+      "goedkoopste_2u_start": { "name": "Cheapest 2 hours" },
+      "goedkoopste_2u_prijs": { "name": "Cheapest 2 hours price" },
+      "prijsadvies": {
+        "name": "Price advice",
+        "state": {
+          "ideaal": "Ideal (solar)",
+          "goed": "Good moment",
+          "normaal": "Better wait",
+          "duur": "Expensive"
+        }
+      },
+      "laad_doelstroom": { "name": "Target charge current" },
+      "laad_reden": {
+        "name": "Charge control",
+        "state": {
+          "uit": "Off",
+          "geen_auto": "No car",
+          "wacht_op_zon": "Waiting for sun",
+          "zon": "Charging on solar",
+          "minimum": "Minimum + solar",
+          "snel": "Fast charging",
+          "piekgrens": "Limited by peak",
+          "netmeting_weg": "Grid reading lost: minimum"
+        }
+      }
     },
     "number": {
       "piekgrens": { "name": "Peak limit" },
-      "piek_marge": { "name": "Peak margin" }
+      "piek_marge": { "name": "Peak margin" },
+      "laad_min_stroom": { "name": "Minimum charge current" },
+      "laad_max_stroom": { "name": "Maximum charge current" },
+      "tarief_netkost": { "name": "Network tariff" },
+      "tarief_accijns": { "name": "Excise duty" },
+      "tarief_groenestroom": { "name": "Green certificates" },
+      "tarief_wkk": { "name": "CHP certificates" },
+      "tarief_injectiekost": { "name": "Injection cost" }
+    },
+    "select": {
+      "laden_modus": {
+        "name": "Charge mode",
+        "state": {
+          "uit": "Off",
+          "zon": "Solar",
+          "min_zon": "Min + Solar",
+          "snel": "Fast"
+        }
+      }
     },
     "switch": {
-      "dynamische_piek": { "name": "Dynamic peak" }
+      "dynamische_piek": { "name": "Dynamic peak" },
+      "laadsturing_simulatie": { "name": "Charge control simulation (dry-run)" }
     }
   }
 }

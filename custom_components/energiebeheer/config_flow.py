@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from typing import Any
 
 import voluptuous as vol
@@ -10,12 +11,15 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.core import callback
 from homeassistant.helpers import selector
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import (
     CONF_AMTRON_HOST,
     CONF_AMTRON_PORT,
     CONF_AMTRON_UNIT,
     CONF_APS_HOST,
+    CONF_FRANK_EMAIL,
+    CONF_FRANK_PASSWORD,
     CONF_GRID_EXPORT,
     CONF_GRID_IMPORT,
     CONF_MAIN_FUSE,
@@ -25,6 +29,9 @@ from .const import (
     CONF_SMA_PORT,
     CONF_SMA_UNIT,
     CONF_STALE_TIMEOUT,
+    DATA_FRANK_AUTH,
+    DATA_FRANK_REFRESH,
+    DATA_FRANK_SITE,
     DEFAULT_AMTRON_UNIT,
     DEFAULT_GRID_EXPORT,
     DEFAULT_GRID_IMPORT,
@@ -36,12 +43,33 @@ from .const import (
     DEFAULT_STALE_TIMEOUT,
     DOMAIN,
 )
+from .frank import FrankAuthError, FrankClient, FrankError
 
 _HOST_RE = re.compile(r"^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$")
 _HOST_KEYS = (CONF_SMA_HOST, CONF_APS_HOST, CONF_AMTRON_HOST)
 
 _SENSOR = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor"))
 _TEXT = selector.TextSelector()
+_EMAIL = selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.EMAIL))
+_PASSWORD = selector.TextSelector(selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD))
+
+
+def _frank_schema(required: bool) -> vol.Schema:
+    key = vol.Required if required else vol.Optional
+    return vol.Schema({key(CONF_FRANK_EMAIL): _EMAIL, key(CONF_FRANK_PASSWORD): _PASSWORD})
+
+
+async def _frank_login(flow: ConfigFlow, email: str, password: str) -> tuple[dict[str, str], str | None]:
+    """Return the token data for entry.data, or an error key. The password is not kept."""
+    client = FrankClient(async_get_clientsession(flow.hass))
+    try:
+        tokens = await client.login(email.strip(), password)
+        site = await client.site_reference(tokens.auth)
+    except FrankAuthError:
+        return {}, "invalid_auth"
+    except FrankError:
+        return {}, "cannot_connect"
+    return {DATA_FRANK_AUTH: tokens.auth, DATA_FRANK_REFRESH: tokens.refresh, DATA_FRANK_SITE: site}, None
 
 
 def _int(minimum: int, maximum: int) -> vol.All:
@@ -87,6 +115,9 @@ def _clean(user_input: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
 class EnergiebeheerConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
+    def __init__(self) -> None:
+        self._data: dict[str, Any] = {}
+
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         await self.async_set_unique_id(DOMAIN)
         self._abort_if_unique_id_configured()
@@ -94,8 +125,37 @@ class EnergiebeheerConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             data, errors = _clean(user_input)
             if not errors:
-                return self.async_create_entry(title="Energiebeheer", data=data)
+                self._data = data
+                return await self.async_step_frank()
         return self.async_show_form(step_id="user", data_schema=_schema(user_input or {}), errors=errors)
+
+    async def async_step_frank(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Optional: leave empty to use the public Belgian prices."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            email = user_input.get(CONF_FRANK_EMAIL, "").strip()
+            password = user_input.get(CONF_FRANK_PASSWORD, "")
+            if not email and not password:
+                return self.async_create_entry(title="Energiebeheer", data=self._data)
+            tokens, error = await _frank_login(self, email, password)
+            if error is None:
+                return self.async_create_entry(title="Energiebeheer", data={**self._data, **tokens})
+            errors["base"] = error
+        return self.async_show_form(step_id="frank", data_schema=_frank_schema(False), errors=errors)
+
+    async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> ConfigFlowResult:
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            tokens, error = await _frank_login(
+                self, user_input[CONF_FRANK_EMAIL], user_input[CONF_FRANK_PASSWORD]
+            )
+            if error is None:
+                return self.async_update_reload_and_abort(self._get_reauth_entry(), data_updates=tokens)
+            errors["base"] = error
+        return self.async_show_form(step_id="reauth_confirm", data_schema=_frank_schema(True), errors=errors)
 
     @staticmethod
     @callback

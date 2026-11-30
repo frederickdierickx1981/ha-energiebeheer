@@ -1,6 +1,7 @@
 """Integration tests with a real Home Assistant core (pytest-homeassistant-custom-component)."""
 
 import asyncio
+from datetime import timedelta
 import struct
 from unittest.mock import patch
 
@@ -12,6 +13,9 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 
 from custom_components.energiebeheer.const import (
+    CONF_AMTRON_HOST,
+    CONF_AMTRON_PORT,
+    CONF_AMTRON_UNIT,
     CONF_GRID_EXPORT,
     CONF_GRID_IMPORT,
     CONF_NIKO_PEAK,
@@ -20,6 +24,8 @@ from custom_components.energiebeheer.const import (
     CONF_SMA_UNIT,
     DOMAIN,
 )
+from custom_components.energiebeheer.frank import FrankTokens
+from custom_components.energiebeheer.logic.prices import PriceSlot
 
 IMP = "sensor.niko_afname"
 EXP = "sensor.niko_injectie"
@@ -29,6 +35,19 @@ PEAK = "sensor.niko_maandpiek"
 @pytest.fixture(autouse=True)
 def auto_enable_custom_integrations(enable_custom_integrations):
     yield
+
+
+@pytest.fixture(autouse=True)
+def public_prices():
+    """No network in tests: one flat public price for the whole day."""
+    from homeassistant.util import dt as dt_util
+
+    async def fake(self, day):
+        start = dt_util.start_of_local_day(day)
+        return [PriceSlot(start + timedelta(hours=h), start + timedelta(hours=h + 1), 0.10, 0.12) for h in range(24)]
+
+    with patch("custom_components.energiebeheer.frank.FrankClient.public_prices", fake):
+        yield
 
 
 def _grid(hass: HomeAssistant, imp: float, exp: float) -> None:
@@ -79,7 +98,73 @@ async def test_grid_only(hass: HomeAssistant) -> None:
     await hass.async_block_till_done()
     assert hass.states.get("switch.dynamische_piek").state == "on"
 
+    assert _value(hass, "sensor.stroomprijs_afname") == pytest.approx(0.12 + 0.115502, abs=1e-5)
+    assert _value(hass, "sensor.stroomprijs_injectie") == pytest.approx(0.10 - 0.02)
+    assert hass.states.get("sensor.stroomprijs_afname").attributes["bron"] == "publiek"
+    assert hass.states.get("sensor.prijsadvies").state in ("goed", "normaal", "duur")
+    assert hass.states.get("select.laden_modus") is None  # no charger configured
+
+    await hass.services.async_call(
+        "number", "set_value", {"entity_id": "number.tarief_netkost", "value": 6.54}, blocking=True
+    )
+    await hass.async_block_till_done()
+    assert _value(hass, "sensor.stroomprijs_afname") == pytest.approx(0.12 + 0.125502, abs=1e-5)
+
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.usefixtures("socket_enabled")
+async def test_charger_dry_run_then_control(hass: HomeAssistant) -> None:
+    writes: list[tuple[int, list[int]]] = []
+    registers = {122: [2], 1000: [16], 1002: [0xFFFF]}
+
+    async def handle(reader, writer):
+        while True:
+            try:
+                tid, _p, length, unit = struct.unpack(">HHHB", await reader.readexactly(7))
+                pdu = await reader.readexactly(length - 1)
+            except asyncio.IncompleteReadError:
+                break
+            func, addr, count = struct.unpack(">BHH", pdu[:5])
+            if func == 0x10:
+                values = list(struct.unpack(f">{count}H", pdu[6 : 6 + 2 * count]))
+                writes.append((addr, values))
+                reply = struct.pack(">BHH", func, addr, count)
+            else:
+                words = registers.get(addr, [0] * count)
+                payload = b"".join(struct.pack(">H", w) for w in words)[: 2 * count].ljust(2 * count, b"\0")
+                reply = bytes([func, len(payload)]) + payload
+            writer.write(struct.pack(">HHHB", tid, 0, len(reply) + 1, unit) + reply)
+            await writer.drain()
+        writer.close()
+
+    server = await asyncio.start_server(handle, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    _grid(hass, 1000, 0)
+    entry = await _setup(hass, **{CONF_AMTRON_HOST: "127.0.0.1", CONF_AMTRON_PORT: port, CONF_AMTRON_UNIT: 1})
+
+    assert hass.states.get("switch.laadsturing_simulatie").state == "on"
+    assert hass.states.get("select.laden_modus").state == "snel"
+    assert hass.states.get("sensor.laad_reden").state in ("snel", "piekgrens")
+    assert writes == []  # dry-run: nothing written
+
+    await hass.services.async_call(
+        "switch", "turn_off", {"entity_id": "switch.laadsturing_simulatie"}, blocking=True
+    )
+    await hass.async_block_till_done()
+    assert (1002, [0xFFFF]) in writes
+    assert any(addr == 1000 and 6 <= v[0] <= 16 for addr, v in writes)
+
+    writes.clear()
+    await hass.services.async_call(
+        "select", "select_option", {"entity_id": "select.laden_modus", "option": "uit"}, blocking=True
+    )
+    await hass.async_block_till_done()
+    assert (1000, [0]) in writes
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    server.close()
+    await server.wait_closed()
 
 
 async def test_grid_unavailable(hass: HomeAssistant) -> None:
@@ -137,9 +222,39 @@ async def test_config_flow(hass: HomeAssistant) -> None:
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {CONF_SMA_HOST: "invalid_host"}
 
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_GRID_IMPORT: IMP, CONF_GRID_EXPORT: EXP, CONF_SMA_HOST: " 10.0.0.5 "}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "frank"
+
     with patch("custom_components.energiebeheer.async_setup_entry", return_value=True):
-        result = await hass.config_entries.flow.async_configure(
-            result["flow_id"], {CONF_GRID_IMPORT: IMP, CONF_GRID_EXPORT: EXP, CONF_SMA_HOST: " 10.0.0.5 "}
-        )
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"][CONF_SMA_HOST] == "10.0.0.5"
+    assert "frank_auth_token" not in result["data"]
+
+
+async def test_frank_login_keeps_no_password(hass: HomeAssistant) -> None:
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_GRID_IMPORT: IMP, CONF_GRID_EXPORT: EXP}
+    )
+    with (
+        patch(
+            "custom_components.energiebeheer.config_flow.FrankClient.login",
+            return_value=FrankTokens("auth", "refresh"),
+        ),
+        patch(
+            "custom_components.energiebeheer.config_flow.FrankClient.site_reference",
+            return_value="site-1",
+        ),
+        patch("custom_components.energiebeheer.async_setup_entry", return_value=True),
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"frank_email": "a@b.be", "frank_password": "secret"}
+        )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"]["frank_auth_token"] == "auth"
+    assert result["data"]["frank_site"] == "site-1"
+    assert "secret" not in str(result["data"])

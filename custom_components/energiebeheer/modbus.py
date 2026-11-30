@@ -1,4 +1,4 @@
-"""Minimal async Modbus TCP client (read-only: functions 0x03 and 0x04)."""
+"""Minimal async Modbus TCP client: read holding/input (0x03/0x04) and write multiple (0x10)."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import struct
 
 READ_HOLDING = 0x03
 READ_INPUT = 0x04
+WRITE_MULTIPLE = 0x10
 
 
 class ModbusError(Exception):
@@ -19,6 +20,22 @@ class ModbusExceptionResponse(ModbusError):
 
 def build_read_request(tid: int, unit: int, function: int, address: int, count: int) -> bytes:
     return struct.pack(">HHHBBHH", tid, 0, 6, unit, function, address, count)
+
+
+def build_write_request(tid: int, unit: int, address: int, values: list[int]) -> bytes:
+    payload = b"".join(struct.pack(">H", v & 0xFFFF) for v in values)
+    pdu = struct.pack(">BHHB", WRITE_MULTIPLE, address, len(values), len(payload)) + payload
+    return struct.pack(">HHHB", tid, 0, len(pdu) + 1, unit) + pdu
+
+
+def parse_write_response(pdu: bytes) -> None:
+    if not pdu:
+        raise ModbusError("empty response")
+    if pdu[0] == WRITE_MULTIPLE | 0x80:
+        code = pdu[1] if len(pdu) > 1 else -1
+        raise ModbusExceptionResponse(f"exception code {code}")
+    if pdu[0] != WRITE_MULTIPLE:
+        raise ModbusError(f"unexpected function {pdu[0]}")
 
 
 def parse_read_response(function: int, count: int, pdu: bytes) -> bytes:
@@ -75,12 +92,15 @@ class ModbusTcpClient:
                 pass
 
     async def read_holding(self, address: int, count: int) -> bytes:
-        return await self._read(READ_HOLDING, address, count)
+        return await self._request(build_read_request, (READ_HOLDING, address, count), READ_HOLDING, count)
 
     async def read_input(self, address: int, count: int) -> bytes:
-        return await self._read(READ_INPUT, address, count)
+        return await self._request(build_read_request, (READ_INPUT, address, count), READ_INPUT, count)
 
-    async def _read(self, function: int, address: int, count: int) -> bytes:
+    async def write_registers(self, address: int, values: list[int]) -> None:
+        await self._request(build_write_request, (address, values), WRITE_MULTIPLE, 0)
+
+    async def _request(self, build, args: tuple, function: int, count: int) -> bytes:
         async with self._lock:
             for attempt in (1, 2):
                 try:
@@ -88,9 +108,7 @@ class ModbusTcpClient:
                         self._reader, self._writer = await asyncio.wait_for(
                             asyncio.open_connection(self._host, self._port), self._timeout
                         )
-                    return await asyncio.wait_for(
-                        self._transact(function, address, count), self._timeout
-                    )
+                    return await asyncio.wait_for(self._transact(build, args, function, count), self._timeout)
                 except ModbusExceptionResponse:
                     raise
                 except (OSError, TimeoutError, asyncio.IncompleteReadError, ModbusError) as err:
@@ -99,13 +117,16 @@ class ModbusTcpClient:
                         raise ModbusError(f"{self._host}:{self._port}: {err!r}") from err
         raise ModbusError("unreachable")
 
-    async def _transact(self, function: int, address: int, count: int) -> bytes:
+    async def _transact(self, build, args: tuple, function: int, count: int) -> bytes:
         assert self._reader is not None and self._writer is not None
         self._tid = (self._tid + 1) & 0xFFFF
-        self._writer.write(build_read_request(self._tid, self._unit, function, address, count))
+        self._writer.write(build(self._tid, self._unit, *args))
         await self._writer.drain()
         tid, _proto, length, _unit = struct.unpack(">HHHB", await self._reader.readexactly(7))
         pdu = await self._reader.readexactly(length - 1)
         if tid != self._tid:
             raise ModbusError(f"transaction id {tid} != {self._tid}")
+        if function == WRITE_MULTIPLE:
+            parse_write_response(pdu)
+            return b""
         return parse_read_response(function, count, pdu)
