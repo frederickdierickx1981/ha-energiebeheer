@@ -648,9 +648,15 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
             self.hass, self._fetch_forecast(), "energiebeheer_forecast"
         )
 
+    def _retry_forecast_soon(self) -> None:
+        self._forecast_fetched = dt_util.utcnow() - timedelta(seconds=FORECAST_REFRESH - 60)
+
     async def _fetch_forecast(self) -> None:
         if (entity := self._weather_entity()) is None:
             _LOGGER.warning("Geen KMI-weerentity gevonden: geen PV-prognose")
+            return
+        if self.hass.states.get(entity) is None:
+            self._retry_forecast_soon()  # weather integration not loaded yet after a restart
             return
         try:
             response = await self.hass.services.async_call(
@@ -662,6 +668,7 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
             )
         except HomeAssistantError as err:
             _LOGGER.warning("Weerbericht %s niet opgehaald: %s", entity, err)
+            self._retry_forecast_soon()
             return
         items = ((response or {}).get(entity) or {}).get("forecast") or []
         forecast = sorted(
