@@ -114,6 +114,17 @@ def test_min_pv_keeps_minimum():
     assert (cmd.current_a, cmd.phases) == (6, 1)
 
 
+def test_pv_grid_share_starts_with_little_sun():
+    # 800 W surplus is below the 1380 W minimum; with 50 % grid share it is enough (1600 W)
+    c = ChargeController(phases=1)
+    c.step(T0, _inp(mode=MODE_PV, surplus_w=800, grid_share=0.5))
+    cmd = c.step(T0 + timedelta(seconds=61), _inp(mode=MODE_PV, surplus_w=800, grid_share=0.5))
+    assert (cmd.current_a, cmd.phases) == (6, 1)
+    c = ChargeController(phases=1)
+    c.step(T0, _inp(mode=MODE_PV, surplus_w=800))
+    assert c.step(T0 + timedelta(seconds=61), _inp(mode=MODE_PV, surplus_w=800)).current_a == 0
+
+
 def test_no_grid_fails_safe_to_minimum():
     cmd = ChargeController().step(T0, _inp(grid_ok=False))
     assert (cmd.current_a, cmd.phases, cmd.reason) == (6, 1, REASON_NO_GRID)

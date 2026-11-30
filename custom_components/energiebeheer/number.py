@@ -126,6 +126,7 @@ NUMBERS = (
     _tariff("tarief_groenestroom", _T.green_cert, "tariffs.green_cert", 5.0),
     _tariff("tarief_wkk", _T.chp_cert, "tariffs.chp_cert", 5.0),
     _tariff("tarief_injectiekost", _T.injection_cost, "tariffs.injection_cost", 10.0),
+    _config("laad_net_aandeel", 0, "grid_share_pct", 0, 90, 5, PERCENTAGE, needs_charger=True),
     _config("laad_doel", 20, "target_kwh", 0, 100, 1, UnitOfEnergy.KILO_WATT_HOUR, needs_charger=True),
     _config("laad_noodbuffer", 0, "buffer_kwh", 0, 50, 1, UnitOfEnergy.KILO_WATT_HOUR, needs_charger=True),
     _config("niko_verlaging", 0.5, "niko_delta", 0.5, 3, 0.5, UnitOfTemperature.CELSIUS),

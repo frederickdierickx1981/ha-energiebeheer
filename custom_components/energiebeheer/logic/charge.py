@@ -56,6 +56,7 @@ class ChargeInputs:
     allowed_w: float  # F5 limited by fuse and charger maximum
     min_a: int = 6
     max_a: int = 16
+    grid_share: float = 0.0  # solar mode: max fraction of the charge power taken from the grid
 
 
 @dataclass(frozen=True)
@@ -152,9 +153,11 @@ class ChargeController:
             target = max(p_min_1, inp.surplus_w)
             reason = REASON_SUN if inp.surplus_w > p_min_1 else REASON_MIN
         else:
-            if not self._pv_enable(now, inp.surplus_w, p_min_1):
+            share = min(max(inp.grid_share, 0.0), 0.9)
+            solar_w = inp.surplus_w / (1 - share)  # grid part = share x charge power
+            if not self._pv_enable(now, solar_w, p_min_1):
                 return ChargeCommand(0, self.phases, 0.0, REASON_WAIT_SUN)
-            target, reason = max(inp.surplus_w, p_min_1), REASON_SUN
+            target, reason = max(solar_w, p_min_1), REASON_SUN
 
         power = min(target, inp.allowed_w, p_max)
         if inp.allowed_w < target:

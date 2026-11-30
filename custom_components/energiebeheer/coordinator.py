@@ -148,6 +148,7 @@ class Settings:
     max_a: float = 16
     mode: str = MODE_FAST
     dry_run: bool = True
+    grid_share_pct: float = 0.0
     tariffs: Tariffs = field(default_factory=Tariffs)
     plan_mode: str = PLAN_OFF
     target_kwh: float = 20.0
@@ -826,6 +827,7 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
                 allowed_w=allowed or 0.0,
                 min_a=int(s.min_a),
                 max_a=int(max(s.min_a, s.max_a)),
+                grid_share=s.grid_share_pct / 100,
             ),
         )
         if cmd.reason in reasons:
