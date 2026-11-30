@@ -9,6 +9,8 @@ QUARTER = timedelta(minutes=15)
 QUARTER_S = QUARTER.total_seconds()
 MIN_REST_S = 60.0
 VOLTAGE = 230.0
+MAX_CHARGE_CURRENT_A = 16.0
+CHARGER_PHASES = 3
 HISTORY_MONTHS = 24
 
 
@@ -199,6 +201,11 @@ def allowed_charge_power_w(
     rest_h = max(rest_s, MIN_REST_S) / 3600
     p_other = p_net_w - p_charge_w
     return max((budget_wh(limit_kw, margin_pct) - energy_wh) / rest_h - p_other, 0.0)
+
+
+def charge_power_cap_w(peak_room_w: float, fuse_current_a: float) -> float:
+    """F8 without the mode target: peak room, limited by the charger maximum and the fuse."""
+    return min(peak_room_w, CHARGER_PHASES * VOLTAGE * min(fuse_current_a, MAX_CHARGE_CURRENT_A))
 
 
 def fuse_charge_current_a(p_net_w: float, p_charge_w: float, fuse_a: float) -> float:

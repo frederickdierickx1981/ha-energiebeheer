@@ -8,6 +8,7 @@ from logic.peak import (
     PeakTracker,
     allowed_charge_power_w,
     budget_wh,
+    charge_power_cap_w,
     effective_limit_kw,
     fuse_charge_current_a,
     quarter_start,
@@ -144,6 +145,12 @@ def test_f5_budget_exhausted_is_zero():
 def test_f5_minimum_rest_time():
     near_end = allowed_charge_power_w(5.0, 0.0, 1200, 5, p_net_w=0, p_charge_w=0)
     assert near_end == pytest.approx(50 / (60 / 3600))
+
+
+def test_charge_power_cap():
+    assert charge_power_cap_w(29000, 32) == pytest.approx(3 * 230 * 16)
+    assert charge_power_cap_w(29000, 10) == pytest.approx(3 * 230 * 10)
+    assert charge_power_cap_w(3000, 32) == pytest.approx(3000)
 
 
 def test_f6_fuse():

@@ -116,6 +116,9 @@ SENSORS: tuple[EbSensorDescription, ...] = (
         "toegelaten_laadvermogen",
         lambda d: d.allowed_charge_w,
         lambda d: d.allowed_charge_w is not None,
+        attrs_fn=lambda d: {
+            "piekruimte_w": round(d.peak_room_w) if d.peak_room_w is not None else None
+        },
     ),
     _kw(
         "kwartier_gemiddelde",

@@ -53,6 +53,7 @@ from .logic.peak import (
     PeakTracker,
     allowed_charge_power_w,
     budget_wh,
+    charge_power_cap_w,
     effective_limit_kw,
     fuse_charge_current_a,
 )
@@ -99,6 +100,7 @@ class EnergyData:
     peak_limit_kw: float = DEFAULT_PEAK_LIMIT_KW
     budget_rest_wh: float | None = None
     allowed_charge_w: float | None = None
+    peak_room_w: float | None = None
     fuse_current_a: float | None = None
     import_kwh: float = 0.0
     export_kwh: float = 0.0
@@ -275,7 +277,7 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
         p_pv = sum(pv_sources) if pv_sources else (0.0 if (self.sma or self.aps) else None)  # F2
         p_charge = amtron.power_w if amtron is not None else 0.0
 
-        p_house = p_surplus = allowed = fuse = None
+        p_house = p_surplus = allowed = peak_room = fuse = None
         if p_net is not None:
             p_house = p_net + (p_pv or 0.0) - p_charge  # F3
             p_surplus = p_charge - p_net  # F4
@@ -284,10 +286,11 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
         rest_s = self.peak.rest_s(now)
         budget_rest = budget_wh(limit_kw, self.settings.margin_pct) - self.peak.energy_wh
         if p_net is not None:
-            allowed = allowed_charge_power_w(
+            peak_room = allowed_charge_power_w(
                 limit_kw, self.settings.margin_pct, self.peak.energy_wh, rest_s, p_net, p_charge
             )  # F5
             fuse = fuse_charge_current_a(p_net, p_charge, self._fuse_a)  # F6
+            allowed = charge_power_cap_w(peak_room, fuse)
 
         self._store.async_delay_save(self._state_to_save, 60)
         last_q = self.peak.last_quarter
@@ -316,6 +319,7 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
             peak_limit_kw=limit_kw,
             budget_rest_wh=budget_rest,
             allowed_charge_w=allowed,
+            peak_room_w=peak_room,
             fuse_current_a=fuse,
             import_kwh=self.import_counter.total_kwh,
             export_kwh=self.export_counter.total_kwh,
