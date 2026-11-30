@@ -81,6 +81,7 @@ from .frank import FrankAuthError, FrankClient, FrankError, FrankTokens
 from .logic.charge import (
     MODE_FAST,
     MODE_OFF,
+    MODE_PLAN,
     MODE_PV,
     REASON_BUFFER,
     REASON_FAST,
@@ -105,7 +106,7 @@ from .logic.peak import (
     fuse_charge_current_a,
 )
 from .logic.plan import (
-    PLAN_OFF,
+    PLAN_CHEAP,
     PLAN_ONCE,
     PLAN_SUN,
     QUARTER,
@@ -150,7 +151,7 @@ class Settings:
     dry_run: bool = True
     grid_share_pct: float = 0.0
     tariffs: Tariffs = field(default_factory=Tariffs)
-    plan_mode: str = PLAN_OFF
+    plan_mode: str = PLAN_CHEAP
     target_kwh: float = 20.0
     buffer_kwh: float = 0.0
     departure: time = time(7, 0)
@@ -213,7 +214,7 @@ class EnergyData:
     weather_entity: str | None = None
     session_kwh: float | None = None
     plan: ChargePlan | None = None
-    plan_mode: str = PLAN_OFF
+    plan_mode: str = PLAN_CHEAP
     niko_state: str = NIKO_STATE_OFF
     niko_blocks: list[dict[str, Any]] = field(default_factory=list)
     niko_lowered: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -281,7 +282,7 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
         self._session_base_kwh: float | None = None
         self._session_kwh: float | None = None
         self._plan_lock: datetime | None = None
-        self.plan_mode_listeners: list[Callable[[], None]] = []
+        self.settings_listeners: list[Callable[[], None]] = []
 
         self._niko_exclude: set[str] = set(cfg.get(CONF_NIKO_EXCLUDE) or [])
         self._niko: dict[str, dict[str, Any]] = {}
@@ -728,10 +729,13 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
         if amtron is None:
             return self._session_kwh
         if amtron.state not in (STATE_CONNECTED, STATE_CHARGING):
-            if self._session_base_kwh is not None and self.settings.plan_mode == PLAN_ONCE and (
-                self._session_kwh or 0
-            ) > 0.1:
-                self._set_plan_mode(PLAN_OFF)
+            if (
+                self._session_base_kwh is not None
+                and self.settings.mode == MODE_PLAN
+                and self.settings.plan_mode == PLAN_ONCE
+                and (self._session_kwh or 0) > 0.1
+            ):
+                self._set_mode(MODE_PV)  # "eenmalig" ends with the session
             self._session_base_kwh = self._session_kwh = None
             return None
         if amtron.energy_kwh is None:
@@ -741,10 +745,14 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
         self._session_kwh = amtron.energy_kwh - self._session_base_kwh
         return self._session_kwh
 
-    def _set_plan_mode(self, mode: str) -> None:
-        _LOGGER.info("Laadplanning: %s -> %s", self.settings.plan_mode, mode)
-        self.settings.plan_mode = mode
-        for listener in self.plan_mode_listeners:
+    def _set_mode(self, mode: str) -> None:
+        _LOGGER.info("Laadmodus: %s -> %s", self.settings.mode, mode)
+        self.settings.mode = mode
+        self.notify_settings()
+
+    @callback
+    def notify_settings(self) -> None:
+        for listener in self.settings_listeners:
             listener()
 
     def _departure(self, now: datetime) -> datetime:
@@ -770,7 +778,7 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
 
     def _plan(self, now: datetime, limit_kw: float, connected: bool, session: float | None) -> ChargePlan | None:
         s = self.settings
-        if self.amtron is None or s.plan_mode == PLAN_OFF:
+        if self.amtron is None or s.mode != MODE_PLAN:
             return None
         quarters = self._quarters(now)
         if not quarters:
@@ -790,16 +798,17 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
     def _charge_mode(
         self, now: datetime, connected: bool, session: float | None, plan: ChargePlan | None
     ) -> tuple[str, dict[str, str]]:
-        """Planning overrides the manual mode (5.4); returns the mode and reason renames."""
+        """Resolve laadmodus "planning" to zon/snel per quarter; returns the mode and reason renames."""
         s = self.settings
-        if plan is None or not connected or s.mode == MODE_OFF:  # "uit" always stops, also with a plan
+        if s.mode != MODE_PLAN:
             self._plan_lock = None
             return s.mode, {}
+        if plan is None or not connected:
+            self._plan_lock = None
+            return MODE_PV, {}  # FS-02: without prices only sun charging
         if (session or 0.0) < s.buffer_kwh:
             return MODE_FAST, {REASON_FAST: REASON_BUFFER}  # LP-02
         if plan.need_wh <= 0:
-            if s.plan_mode == PLAN_ONCE:
-                self._set_plan_mode(PLAN_OFF)
             return MODE_OFF, {REASON_OFF: REASON_TARGET}
         current = quarter_start(now)
         if self._plan_lock == current or plan.in_grid_quarter(now):

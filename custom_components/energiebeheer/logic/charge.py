@@ -10,7 +10,8 @@ VOLTAGE = 230.0
 MODE_OFF = "uit"
 MODE_PV = "zon"
 MODE_FAST = "snel"
-MODES = [MODE_OFF, MODE_PV, MODE_FAST]
+MODE_PLAN = "planning"  # resolved by the coordinator to zon/snel per planned quarter
+MODES = [MODE_OFF, MODE_PV, MODE_FAST, MODE_PLAN]
 
 REASON_OFF = "uit"
 REASON_NO_CAR = "geen_auto"

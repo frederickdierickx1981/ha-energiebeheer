@@ -7,14 +7,14 @@ from dataclasses import dataclass
 from homeassistant.components.select import SelectEntity, SelectEntityDescription
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.restore_state import RestoreEntity
+from homeassistant.helpers.restore_state import ExtraStoredData, RestoredExtraData, RestoreEntity
 
 from . import EnergiebeheerConfigEntry
 from .const import NIKO_MODES, NIKO_OFF
 from .coordinator import EnergiebeheerCoordinator
 from .entity import device_info
-from .logic.charge import MODE_FAST, MODES
-from .logic.plan import PLAN_MODES, PLAN_OFF
+from .logic.charge import MODE_FAST, MODE_PLAN, MODES
+from .logic.plan import PLAN_CHEAP, PLAN_MODES
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -22,6 +22,7 @@ class EbSelectDescription(SelectEntityDescription):
     setting: str
     default: str
     needs_charger: bool = False
+    needs_planning: bool = False
 
 
 SELECTS = (
@@ -31,7 +32,7 @@ SELECTS = (
     ),
     EbSelectDescription(
         key="laden_planning", translation_key="laden_planning", options=PLAN_MODES, setting="plan_mode",
-        default=PLAN_OFF, needs_charger=True,
+        default=PLAN_CHEAP, needs_charger=True, needs_planning=True,
     ),
     EbSelectDescription(
         key="niko_tariefverlaging", translation_key="niko_tariefverlaging", options=NIKO_MODES,
@@ -72,23 +73,35 @@ class EbSelect(SelectEntity, RestoreEntity):
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
+        options = self.entity_description.options or []
+        extra = await self.async_get_last_extra_data()
         last = await self.async_get_last_state()
-        if last is not None and last.state in (self.entity_description.options or []):
+        if extra is not None and extra.as_dict().get("option") in options:
+            self._attr_current_option = extra.as_dict()["option"]
+        elif last is not None and last.state in options:
             self._attr_current_option = last.state
         setattr(self.coordinator.settings, self.entity_description.setting, self._attr_current_option)
-        self.coordinator.plan_mode_listeners.append(self._sync)
-        self.async_on_remove(lambda: self.coordinator.plan_mode_listeners.remove(self._sync))
+        self.coordinator.settings_listeners.append(self._sync)
+        self.async_on_remove(lambda: self.coordinator.settings_listeners.remove(self._sync))
+
+    @property
+    def available(self) -> bool:
+        if self.entity_description.needs_planning:
+            return self.coordinator.settings.mode == MODE_PLAN
+        return True
+
+    @property
+    def extra_restore_state_data(self) -> ExtraStoredData:
+        """Kept separately: the state is "unavailable" while greyed out."""
+        return RestoredExtraData({"option": self._attr_current_option})
 
     @callback
     def _sync(self) -> None:
-        """The coordinator may switch "eenmalig" back to off after the session."""
-        value = getattr(self.coordinator.settings, self.entity_description.setting)
-        if value != self._attr_current_option:
-            self._attr_current_option = value
-            self.async_write_ha_state()
+        self._attr_current_option = getattr(self.coordinator.settings, self.entity_description.setting)
+        self.async_write_ha_state()
 
     async def async_select_option(self, option: str) -> None:
         self._attr_current_option = option
         setattr(self.coordinator.settings, self.entity_description.setting, option)
-        self.async_write_ha_state()
+        self.coordinator.notify_settings()
         await self.coordinator.async_refresh()

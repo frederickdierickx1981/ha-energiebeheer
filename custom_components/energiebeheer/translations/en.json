@@ -188,13 +188,13 @@
         "state": {
           "uit": "Off",
           "zon": "Solar",
-          "snel": "Fast"
+          "snel": "Fast",
+          "planning": "Planning"
         }
       },
       "laden_planning": {
         "name": "Charge planning",
         "state": {
-          "off": "Off",
           "eenmalig": "Once",
           "auto_tarief": "Auto cheap tariff",
           "auto_zon": "Auto solar"

@@ -188,13 +188,13 @@
         "state": {
           "uit": "Uit",
           "zon": "Zon",
-          "snel": "Snel"
+          "snel": "Snel",
+          "planning": "Planning"
         }
       },
       "laden_planning": {
         "name": "Laadplanning",
         "state": {
-          "off": "Uit",
           "eenmalig": "Eenmalig",
           "auto_tarief": "Auto voordelig tarief",
           "auto_zon": "Auto zon"

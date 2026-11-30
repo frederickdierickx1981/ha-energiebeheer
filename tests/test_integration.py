@@ -152,7 +152,7 @@ async def test_charger_dry_run_then_control(hass: HomeAssistant) -> None:
         "switch", "turn_off", {"entity_id": "switch.laadsturing_simulatie"}, blocking=True
     )
     await hass.async_block_till_done()
-    assert (1002, [0xFFFF]) in writes
+    assert any(addr == 1002 and v[0] in (3725, 0xFFFF) for addr, v in writes)  # phases depend on the peak room
     assert any(addr == 1000 and 6 <= v[0] <= 16 for addr, v in writes)
 
     writes.clear()
@@ -162,17 +162,14 @@ async def test_charger_dry_run_then_control(hass: HomeAssistant) -> None:
     await hass.async_block_till_done()
     assert (1000, [0]) in writes
 
-    # Planning overrides the manual mode; flat prices make the current quarter one of the cheapest.
+    # The planning type is greyed out until the charge mode is "planning".
+    assert hass.states.get("select.laden_planning").state == "unavailable"
     await hass.services.async_call(
-        "select", "select_option", {"entity_id": "select.laden_planning", "option": "auto_tarief"}, blocking=True
+        "select", "select_option", {"entity_id": "select.laden_modus", "option": "planning"}, blocking=True
     )
     await hass.async_block_till_done()
-    assert hass.states.get("sensor.laad_reden").state == "uit"  # "uit" wins over the planning
-
-    await hass.services.async_call(
-        "select", "select_option", {"entity_id": "select.laden_modus", "option": "zon"}, blocking=True
-    )
-    await hass.async_block_till_done()
+    assert hass.states.get("select.laden_planning").state == "auto_tarief"
+    # flat prices make the current quarter one of the cheapest
     assert hass.states.get("sensor.laad_reden").state in ("gepland", "piekgrens")
     plan = hass.states.get("sensor.laadplan")
     assert plan.state != "unavailable"

@@ -5,11 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-PLAN_OFF = "off"
 PLAN_ONCE = "eenmalig"
 PLAN_CHEAP = "auto_tarief"
 PLAN_SUN = "auto_zon"
-PLAN_MODES = [PLAN_OFF, PLAN_ONCE, PLAN_CHEAP, PLAN_SUN]
+PLAN_MODES = [PLAN_ONCE, PLAN_CHEAP, PLAN_SUN]
 
 QUARTER = timedelta(minutes=15)
 QUARTER_H = 0.25

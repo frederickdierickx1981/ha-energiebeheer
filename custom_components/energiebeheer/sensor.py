@@ -29,7 +29,6 @@ from .coordinator import EnergiebeheerCoordinator, EnergyData
 from .devices.amtron import STATES as AMTRON_STATES
 from .entity import device_info
 from .logic.charge import REASONS
-from .logic.plan import PLAN_OFF
 from .logic.prices import ADVICES
 
 EUR_KWH = "EUR/kWh"
@@ -325,7 +324,7 @@ SENSORS: tuple[EbSensorDescription, ...] = (
         translation_key="laadplan",
         device_class=SensorDeviceClass.TIMESTAMP,
         value_fn=lambda d: d.plan.next_grid(dt_util.utcnow()) if d.plan else None,
-        available_fn=lambda d: d.plan_mode != PLAN_OFF,
+        available_fn=lambda d: d.plan is not None,
         attrs_fn=_plan_attrs,
         device=SOURCE_AMTRON,
         source=SOURCE_AMTRON,
