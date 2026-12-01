@@ -289,7 +289,6 @@ SENSORS: tuple[EbSensorDescription, ...] = (
             {
                 "fasen": d.charge.phases,
                 "doelvermogen_w": round(d.charge.target_w),
-                "simulatie": d.dry_run,
             }
             if d.charge
             else {}

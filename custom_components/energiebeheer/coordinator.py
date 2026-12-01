@@ -148,7 +148,6 @@ class Settings:
     min_a: float = 6
     max_a: float = 16
     mode: str = MODE_FAST
-    dry_run: bool = True
     grid_share_pct: float = 0.0
     tariffs: Tariffs = field(default_factory=Tariffs)
     plan_mode: str = PLAN_CHEAP
@@ -204,7 +203,6 @@ class EnergyData:
     cheapest_avg: float | None = None
     advice: str | None = None
     charge: ChargeCommand | None = None
-    dry_run: bool = True
     pv_now_w: float | None = None
     pv_today_kwh: float | None = None
     pv_tomorrow_kwh: float | None = None
@@ -259,6 +257,8 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
         self._own_token_update = False
 
         self.controller = ChargeController()
+        # Set once the number/select/switch entities restored their settings; no device writes before that.
+        self.controls_ready = False
         self._written_current: int | None = None
         self._written_phases: int | None = None
         self._written_at: datetime | None = None
@@ -500,7 +500,6 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
             device_energy_kwh=dict(self.device_energy_kwh),
             reachable=dict(self._reachable),
             charge=charge,
-            dry_run=self.settings.dry_run,
             session_kwh=session,
             plan=plan,
             plan_mode=self.settings.plan_mode,
@@ -855,16 +854,14 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
             previous.reason,
         ):
             _LOGGER.info(
-                "%sLaadpaal: %s A, %s fase(n), %.0f W, reden %s",
-                "[simulatie] " if s.dry_run else "",
+                "Laadpaal: %s A, %s fase(n), %.0f W, reden %s",
                 cmd.current_a,
                 cmd.phases,
                 cmd.target_w,
                 cmd.reason,
             )
         self._logged = cmd
-        if s.dry_run:
-            self._written_current = self._written_phases = None
+        if not self.controls_ready:
             return cmd
         try:
             if cmd.current_a > 0 and cmd.phases != self._written_phases:
@@ -943,7 +940,7 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
         blocks = self._niko_blocks(now)
         active = s.niko_mode == NIKO_AUTO and any(b.start <= now < b.end for b in blocks)
         state = NIKO_STATE_OFF if s.niko_mode != NIKO_AUTO else NIKO_STATE_ACTIVE if active else NIKO_STATE_WAIT
-        if not active and not self._niko:
+        if not self.controls_ready or (not active and not self._niko):
             return state, blocks
         changed = False
         try:

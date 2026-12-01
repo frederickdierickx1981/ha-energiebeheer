@@ -114,7 +114,7 @@ async def test_grid_only(hass: HomeAssistant) -> None:
 
 
 @pytest.mark.usefixtures("socket_enabled")
-async def test_charger_dry_run_then_control(hass: HomeAssistant) -> None:
+async def test_charger_control(hass: HomeAssistant) -> None:
     writes: list[tuple[int, list[int]]] = []
     registers = {122: [2], 1000: [16], 1002: [0xFFFF]}
 
@@ -143,14 +143,12 @@ async def test_charger_dry_run_then_control(hass: HomeAssistant) -> None:
     _grid(hass, 1000, 0)
     entry = await _setup(hass, **{CONF_AMTRON_HOST: "127.0.0.1", CONF_AMTRON_PORT: port, CONF_AMTRON_UNIT: 1})
 
-    assert hass.states.get("switch.laadsturing_simulatie").state == "on"
+    assert hass.states.get("switch.laadsturing_simulatie") is None
     assert hass.states.get("select.laden_modus").state == "snel"
     assert hass.states.get("sensor.laad_reden").state in ("snel", "piekgrens")
-    assert writes == []  # dry-run: nothing written
+    assert writes == []  # nothing written before the entities restored their settings
 
-    await hass.services.async_call(
-        "switch", "turn_off", {"entity_id": "switch.laadsturing_simulatie"}, blocking=True
-    )
+    await entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
     assert any(addr == 1002 and v[0] in (3725, 0xFFFF) for addr, v in writes)  # phases depend on the peak room
     assert any(addr == 1000 and 6 <= v[0] <= 16 for addr, v in writes)

@@ -212,8 +212,7 @@
       "vertrektijd": { "name": "Vertrektijd" }
     },
     "switch": {
-      "dynamische_piek": { "name": "Dynamische piek" },
-      "laadsturing_simulatie": { "name": "Laadsturing simulatie (dry-run)" }
+      "dynamische_piek": { "name": "Dynamische piek" }
     }
   }
 }

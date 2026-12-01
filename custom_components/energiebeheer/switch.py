@@ -1,4 +1,4 @@
-"""Switches: dynamische piek (PB-05) and charger simulation / dry-run (NF-05, FS-05)."""
+"""Switches: dynamische piek (PB-05)."""
 
 from __future__ import annotations
 
@@ -30,14 +30,6 @@ SWITCHES = (
         entity_category=EntityCategory.CONFIG,
         setting="dynamic",
         default=False,
-    ),
-    EbSwitchDescription(
-        key="laadsturing_simulatie",
-        translation_key="laadsturing_simulatie",
-        entity_category=EntityCategory.CONFIG,
-        setting="dry_run",
-        default=True,
-        needs_charger=True,
     ),
 )
 

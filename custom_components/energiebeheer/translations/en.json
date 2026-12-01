@@ -212,8 +212,7 @@
       "vertrektijd": { "name": "Departure time" }
     },
     "switch": {
-      "dynamische_piek": { "name": "Dynamic peak" },
-      "laadsturing_simulatie": { "name": "Charge control simulation (dry-run)" }
+      "dynamische_piek": { "name": "Dynamic peak" }
     }
   }
 }
