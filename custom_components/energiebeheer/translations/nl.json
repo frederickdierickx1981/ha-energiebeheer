@@ -162,8 +162,9 @@
         "name": "Niko-verlaging",
         "state": {
           "uit": "Uit",
-          "wacht": "Wacht op dure periode",
-          "actief": "Verlaagd"
+          "wacht": "Wacht op dure periode of zon",
+          "actief": "Verlaagd",
+          "voorverwarmen": "Voorverwarmen op zon"
         }
       }
     },
@@ -185,7 +186,10 @@
       "niko_duur_aandeel": { "name": "Duurste deel van de dag" },
       "niko_prijsdrempel": { "name": "Duur vanaf" },
       "niko_min_duur": { "name": "Minimale dure periode" },
-      "niko_max_blokken": { "name": "Max. verlagingen per dag" }
+      "niko_max_blokken": { "name": "Max. verlagingen per dag" },
+      "niko_voorverwarming": { "name": "Voorverwarming bij zon" },
+      "niko_max_temp": { "name": "Niko maximumtemperatuur" },
+      "niko_voorverwarm_overschot": { "name": "Voorverwarmen vanaf zonoverschot" }
     },
     "select": {
       "laden_modus": {
@@ -224,7 +228,8 @@
       "vertrektijd": { "name": "Vertrektijd" }
     },
     "switch": {
-      "dynamische_piek": { "name": "Dynamische piek" }
+      "dynamische_piek": { "name": "Dynamische piek" },
+      "niko_voorverwarmen": { "name": "Niko voorverwarmen bij zonoverschot" }
     }
   },
   "services": {

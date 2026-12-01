@@ -135,6 +135,9 @@ NUMBERS = (
     _config("niko_prijsdrempel", 0, "niko_threshold", 0, 1, 0.01, EUR_KWH),
     _config("niko_min_duur", 60, "niko_min_minutes", 15, 240, 15, UnitOfTime.MINUTES),
     _config("niko_max_blokken", 2, "niko_max_blocks", 1, 6, 1, None),
+    _config("niko_voorverwarming", 0.5, "niko_preheat_delta", 0.5, 2, 0.5, UnitOfTemperature.CELSIUS),
+    _config("niko_max_temp", 22, "niko_preheat_max_temp", 18, 25, 0.5, UnitOfTemperature.CELSIUS),
+    _config("niko_voorverwarm_overschot", 1500, "niko_preheat_min_w", 500, 5000, 100, UnitOfPower.WATT),
 )
 
 

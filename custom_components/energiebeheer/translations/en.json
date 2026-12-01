@@ -162,8 +162,9 @@
         "name": "Niko setback",
         "state": {
           "uit": "Off",
-          "wacht": "Waiting for expensive period",
-          "actief": "Lowered"
+          "wacht": "Waiting for expensive period or sun",
+          "actief": "Lowered",
+          "voorverwarmen": "Pre-heating on solar"
         }
       }
     },
@@ -185,7 +186,10 @@
       "niko_duur_aandeel": { "name": "Most expensive share of the day" },
       "niko_prijsdrempel": { "name": "Expensive above" },
       "niko_min_duur": { "name": "Minimum expensive period" },
-      "niko_max_blokken": { "name": "Max setbacks per day" }
+      "niko_max_blokken": { "name": "Max setbacks per day" },
+      "niko_voorverwarming": { "name": "Pre-heating on solar" },
+      "niko_max_temp": { "name": "Niko maximum temperature" },
+      "niko_voorverwarm_overschot": { "name": "Pre-heat from solar surplus" }
     },
     "select": {
       "laden_modus": {
@@ -224,7 +228,8 @@
       "vertrektijd": { "name": "Departure time" }
     },
     "switch": {
-      "dynamische_piek": { "name": "Dynamic peak" }
+      "dynamische_piek": { "name": "Dynamic peak" },
+      "niko_voorverwarmen": { "name": "Niko pre-heating on solar surplus" }
     }
   },
   "services": {
