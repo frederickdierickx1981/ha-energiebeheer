@@ -63,6 +63,11 @@ def test_dishwasher_delay():
     assert d.end_h == 9  # done 09:20 (start 05:50): only 10 min still expensive
     assert d.avg == pytest.approx(0.10)
     assert d.avg_now == pytest.approx(0.40)
+    # 4 h programme, only the first 3 h priced: drying may run into expensive hours
+    d = best_delay(slots, now, NO_ADDERS, 4, 3)
+    assert d.start_h == 6  # heating 06:20-09:20
+    assert d.end_h == 10  # start 06:20, done 10:20
+    assert d.avg == pytest.approx(0.10)
     # unknown prices are never planned
     assert best_delay(slots[:3], now, NO_ADDERS, 3.5) is None
 

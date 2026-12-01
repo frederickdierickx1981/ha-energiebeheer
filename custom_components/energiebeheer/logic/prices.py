@@ -100,22 +100,31 @@ class Delay:
     start_h: int  # delay setting when it counts to the start
     end_h: int  # delay setting when it counts to the end ("klaar over")
     start: datetime
-    avg: float  # €/kWh over the programme
+    avg: float  # €/kWh over the priced part of the programme
     avg_now: float | None  # €/kWh when started right away
 
 
 def best_delay(
-    slots: list[PriceSlot], now: datetime, t: Tariffs, duration_h: float, max_h: int = 24
+    slots: list[PriceSlot],
+    now: datetime,
+    t: Tariffs,
+    duration_h: float,
+    priced_h: float | None = None,
+    max_h: int = 24,
 ) -> Delay | None:
-    """Cheapest whole-hour delay for an appliance, for both kinds of delay setting."""
+    """Cheapest whole-hour delay for an appliance, for both kinds of delay setting.
+
+    Only the first ``priced_h`` hours count for the price (e.g. a dishwasher dries without power).
+    """
     duration = timedelta(hours=duration_h)
+    priced = timedelta(hours=priced_h if priced_h is not None else duration_h)
     starts: list[tuple[float, datetime, int, int]] = []
     for h in range(max_h + 1):
         start = now + timedelta(hours=h)  # counts to the start
-        if (avg := average_price(slots, start, start + duration, t)) is not None:
+        if (avg := average_price(slots, start, start + priced, t)) is not None:
             starts.append((avg, start, h, -1))
         end_start = now + timedelta(hours=h) - duration  # counts to the end
-        if end_start >= now and (avg := average_price(slots, end_start, end_start + duration, t)) is not None:
+        if end_start >= now and (avg := average_price(slots, end_start, end_start + priced, t)) is not None:
             starts.append((avg, end_start, -1, h))
     by_start = [x for x in starts if x[2] >= 0]
     by_end = [x for x in starts if x[3] >= 0]
@@ -128,7 +137,7 @@ def best_delay(
         end_h=best_e[3],
         start=best_s[1],
         avg=best_s[0],
-        avg_now=average_price(slots, now, now + duration, t),
+        avg_now=average_price(slots, now, now + priced, t),
     )
 
 

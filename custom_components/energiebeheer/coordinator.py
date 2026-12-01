@@ -43,6 +43,7 @@ from .const import (
     CHARGER_KEEPALIVE,
     CHARGE_EFFICIENCY,
     DISHWASHER_HOURS,
+    DISHWASHER_PRICED_HOURS,
     DATA_FRANK_AUTH,
     DATA_FRANK_REFRESH,
     DATA_FRANK_SITE,
@@ -664,7 +665,7 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
             ],
             "cheapest_start": window[0] if window else None,
             "cheapest_avg": window[1] if window else None,
-            "dishwasher": best_delay(slots, now, tariffs, DISHWASHER_HOURS),
+            "dishwasher": best_delay(slots, now, tariffs, DISHWASHER_HOURS, DISHWASHER_PRICED_HOURS),
             "advice": advice(slots, now, tariffs, surplus_w),
         }
 

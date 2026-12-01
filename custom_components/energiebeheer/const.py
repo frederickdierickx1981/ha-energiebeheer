@@ -54,7 +54,8 @@ PRICE_RETRY = 600  # s, while tomorrow's prices are still missing after 13:00
 FORECAST_REFRESH = 1800  # s
 CHARGER_KEEPALIVE = 30  # s, rewrite the current limit even if unchanged
 CHARGE_EFFICIENCY = 0.9  # AC charging: ~10 % more from the grid than the car's consumption shows
-DISHWASHER_HOURS = 3.5  # Siemens Eco 50 °C
+DISHWASHER_HOURS = 4.0  # Siemens Eco 50 °C
+DISHWASHER_PRICED_HOURS = 3.0  # heating happens here; drying uses hardly any power
 
 NIKO_OFF = "off"
 NIKO_AUTO = "auto"
