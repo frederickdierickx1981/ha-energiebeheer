@@ -60,18 +60,19 @@ def test_dishwasher_delay():
     now = T0 + timedelta(minutes=20)
     d = best_delay(slots, now, NO_ADDERS, 3.5)
     assert d.start == T0 + timedelta(hours=6)
-    assert d.start_h == 6  # 5 h 40 rounded up: starts 06:20, done 09:50
-    assert d.end_h == 10  # 9 h 10 rounded up
+    assert d.start_h == 6  # rounded up: starts 06:20, done 09:50 (05:20 would be 40 min expensive)
+    assert d.end_h == 9  # rounded down: starts 05:50, 10 min expensive (06:50 would be 20 min)
     assert d.avg == pytest.approx(0.10)
     assert d.avg_now == pytest.approx(0.40)
     # the ideal start stays put as time passes; only the delay counts down
     later = best_delay(slots, now + timedelta(hours=2, minutes=25), NO_ADDERS, 3.5)
     assert later.start == d.start
-    assert later.start_h == 4
+    # at 05:59 rounding down (start now, 1 min expensive) beats up (06:59, 29 min expensive)
+    assert best_delay(slots, T0 + timedelta(hours=5, minutes=59), NO_ADDERS, 3.5).start_h == 0
     # 4 h programme, only the first 3 h priced: drying may run into expensive hours
     d = best_delay(slots, now, NO_ADDERS, 4, 3)
     assert d.start == T0 + timedelta(hours=6)
-    assert d.end_h == 10  # 9 h 40 rounded up
+    assert d.end_h == 10  # starts 06:20, heating done 09:20
     assert d.avg == pytest.approx(0.10)
     # unknown prices are never planned
     assert best_delay(slots[:3], now, NO_ADDERS, 3.5) is None

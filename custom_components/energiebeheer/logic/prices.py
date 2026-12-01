@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from math import ceil
+from math import ceil, floor
 
 
 @dataclass(frozen=True)
@@ -98,8 +98,8 @@ def average_price(slots: list[PriceSlot], start: datetime, end: datetime, t: Tar
 
 @dataclass(frozen=True)
 class Delay:
-    start_h: int  # delay to set now when it counts to the start, rounded up
-    end_h: int  # delay to set now when it counts to the end ("klaar over"), rounded up
+    start_h: int  # delay to set now when it counts to the start
+    end_h: int  # delay to set now when it counts to the end ("klaar over")
     start: datetime  # ideal start, on a price-slot boundary so it stays put as time passes
     avg: float  # €/kWh over the priced part of the programme
     avg_now: float | None  # €/kWh when started right away
@@ -130,12 +130,19 @@ def best_delay(
         return None
     avg, start = min(options)
 
-    def hours(until: datetime) -> int:
-        return ceil((until - now).total_seconds() / 3600)
+    def hours(target: datetime, lead: timedelta) -> int:
+        """Round the hours until target down or up, whichever runs cheaper."""
+        x = (target - now).total_seconds() / 3600
+        picks = []
+        for h in {floor(x), ceil(x)}:
+            s = now + timedelta(hours=h) - lead
+            if s >= now and (a := average_price(slots, s, s + priced, t)) is not None:
+                picks.append((a, abs(h - x), h))
+        return min(picks)[2] if picks else ceil(x)
 
     return Delay(
-        start_h=hours(start),
-        end_h=hours(start + duration),
+        start_h=hours(start, timedelta()),
+        end_h=hours(start + duration, duration),
         start=start,
         avg=avg,
         avg_now=average_price(slots, now, now + priced, t),
