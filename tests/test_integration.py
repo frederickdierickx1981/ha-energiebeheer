@@ -190,7 +190,7 @@ async def test_charger_control(hass: HomeAssistant) -> None:
     )
     assert sim["laadmodus"] == "planning"
     assert sim["plan"]["nodig_kwh"] == pytest.approx(11.11, abs=0.01)
-    assert "netaandeel 70 %" in sim["uitleg"]
+    assert "Netaandeel 70 %" in sim["uitleg"]
     assert _value(hass, "number.laad_doel_km") == 100  # simulation changes nothing
 
     await hass.services.async_call(

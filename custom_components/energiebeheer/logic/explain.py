@@ -140,20 +140,27 @@ def _explain_fast(i: ExplainInput, budget_w: float, limit_text: str) -> Explanat
     return Explanation("Snel: laadt zo snel als de piekgrens toelaat.", lines)
 
 
-def _explain_sun(i: ExplainInput) -> Explanation:
+def _grid_top_up(i: ExplainInput) -> tuple[float, float]:
+    """Start threshold and maximum grid draw: the grid only tops up to the 1-phase minimum."""
+    p_min = VOLTAGE * i.min_a
     share = min(max(i.grid_share_pct, 0.0), 90.0) / 100
-    start_w = VOLTAGE * i.min_a * (1 - share)
+    return p_min * (1 - share), p_min * share
+
+
+def _explain_sun(i: ExplainInput) -> Explanation:
+    start_w, grid_w = _grid_top_up(i)
     lines = _now_line(i)
     lines.append(
         f"**Start**: vanaf ongeveer {start_w:.0f} W overschot gedurende 1 minuut; stopt na 3 minuten te weinig."
     )
-    if share > 0:
+    if grid_w > 0:
         price = f" ({_ct(i.price_now)} nu)" if i.price_now is not None else ""
         lines.append(
-            f"**Netaandeel {i.grid_share_pct:.0f} %**: bij 1 kW overschot laadt hij {_num(1 / (1 - share))} kW, "
-            f"waarvan {_num(share / (1 - share))} kW van het net aan de dagprijs{price}."
+            f"**Netaandeel {i.grid_share_pct:.0f} %**: tussen {start_w:.0f} en {VOLTAGE * i.min_a:.0f} W overschot "
+            f"laadt hij al op het minimum ({_num(VOLTAGE * i.min_a / 1000)} kW) en vult het net aan, "
+            f"hoogstens {grid_w:.0f} W aan de dagprijs{price}. Daarboven laadt hij enkel op zon."
         )
-        return Explanation(f"Zon: laadt bij overschot, aangevuld met tot {i.grid_share_pct:.0f} % netstroom.", lines)
+        return Explanation("Zon: laadt op overschot; het net vult aan tot het minimum.", lines)
     return Explanation("Zon: laadt enkel bij zonne-overschot.", lines)
 
 
@@ -225,10 +232,11 @@ def _explain_plan(i: ExplainInput, budget_w: float, limit_text: str) -> Explanat
             f"(~{short / i.kwh_per_km:.0f} km). Verhoog de piekgrens of vertrek later."
         )
     if i.grid_share_pct > 0:
+        start_w, grid_w = _grid_top_up(i)
         lines.append(
-            f"**Let op, netaandeel {i.grid_share_pct:.0f} %**: tussen geplande kwartieren laadt hij ook bij weinig zon, "
-            f"met tot {i.grid_share_pct:.0f} % netstroom aan de dagprijs. Dat duwt goedkope geplande kwartieren uit "
-            "het plan. Zet het op 0 % om tussendoor enkel pure zon te laden."
+            f"**Netaandeel {i.grid_share_pct:.0f} %**: tussen geplande kwartieren start hij al vanaf {start_w:.0f} W zon "
+            f"op het minimum en vult het net aan (hoogstens {grid_w:.0f} W, aan de dagprijs). Wat zo geladen wordt, "
+            "schrapt geplande kwartieren. Op 0 % laadt hij tussendoor enkel op pure zon."
         )
     if i.plan_mode == PLAN_ONCE:
         lines.append("**Eenmalig**: na het loskoppelen springt de laadmodus naar Zon.")

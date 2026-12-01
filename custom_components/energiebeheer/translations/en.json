@@ -231,7 +231,7 @@
         "laaddoel_km": { "name": "Charge target", "description": "How many km to add before departure." },
         "verbruik": { "name": "Car consumption", "description": "kWh/100 km as the car shows it." },
         "noodbuffer_km": { "name": "Emergency buffer", "description": "Charge this many km fast first." },
-        "netaandeel": { "name": "Grid share in solar mode", "description": "Max. share of grid power when charging on solar." },
+        "netaandeel": { "name": "Grid share in solar mode", "description": "Share of the minimum charge power the grid may top up, to start with little sun." },
         "piekgrens": { "name": "Peak limit", "description": "Quarter-hour average not to exceed." },
         "vertrektijd": { "name": "Departure time", "description": "When the charge target must be reached." }
       }

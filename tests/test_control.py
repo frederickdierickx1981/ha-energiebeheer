@@ -108,12 +108,18 @@ def test_phase_up_switch_waits():
     assert (cmd.phases, cmd.current_a) == (3, 16)
 
 
-def test_pv_grid_share_starts_with_little_sun():
-    # 800 W surplus is below the 1380 W minimum; with 50 % grid share it is enough (1600 W)
+def test_pv_grid_share_only_tops_up_to_minimum():
+    # 800 W surplus is below the 1380 W minimum; with 50 % grid share (threshold 690 W) it starts at the minimum
     c = ChargeController(phases=1)
     c.step(T0, _inp(mode=MODE_PV, surplus_w=800, grid_share=0.5))
     cmd = c.step(T0 + timedelta(seconds=61), _inp(mode=MODE_PV, surplus_w=800, grid_share=0.5))
     assert (cmd.current_a, cmd.phases) == (6, 1)
+    # above the minimum it follows the surplus, no extra grid power
+    cmd = c.step(T0 + timedelta(seconds=62), _inp(mode=MODE_PV, surplus_w=2300, grid_share=0.5))
+    assert (cmd.current_a, cmd.phases) == (10, 1)
+    c = ChargeController(phases=1)
+    c.step(T0, _inp(mode=MODE_PV, surplus_w=600, grid_share=0.5))
+    assert c.step(T0 + timedelta(seconds=61), _inp(mode=MODE_PV, surplus_w=600, grid_share=0.5)).current_a == 0
     c = ChargeController(phases=1)
     c.step(T0, _inp(mode=MODE_PV, surplus_w=800))
     assert c.step(T0 + timedelta(seconds=61), _inp(mode=MODE_PV, surplus_w=800)).current_a == 0

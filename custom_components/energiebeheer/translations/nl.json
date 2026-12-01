@@ -231,7 +231,7 @@
         "laaddoel_km": { "name": "Laaddoel", "description": "Hoeveel km bijladen vóór vertrek." },
         "verbruik": { "name": "Verbruik auto", "description": "kWh/100 km zoals de auto toont." },
         "noodbuffer_km": { "name": "Noodbuffer", "description": "Eerst zoveel km meteen snel laden." },
-        "netaandeel": { "name": "Netaandeel bij Zon", "description": "Max. aandeel netstroom bij laden op zon." },
+        "netaandeel": { "name": "Netaandeel bij Zon", "description": "Hoeveel % van het minimale laadvermogen het net mag aanvullen, om met weinig zon te starten." },
         "piekgrens": { "name": "Piekgrens", "description": "Kwartiergemiddelde dat niet overschreden mag worden." },
         "vertrektijd": { "name": "Vertrektijd", "description": "Tegen wanneer het laaddoel gehaald moet zijn." }
       }

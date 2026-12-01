@@ -43,7 +43,7 @@ def test_explain_plan():
     assert "c/kWh. Nu laden kost 38,3 c/kWh." in text
     assert "3 fasen × 6 A" in text
     assert "stijgt van 2,17 naar ongeveer 4,5 kW" in text
-    assert "netaandeel 70 %" in text
+    assert "Netaandeel 70 %" in text
 
 
 def test_explain_not_connected_and_target_reached():
@@ -56,5 +56,6 @@ def test_explain_not_connected_and_target_reached():
 def test_explain_sun_grid_share():
     e = explain(_input(mode="zon", grid_share_pct=70, reason="wacht_op_zon"))
     assert "vanaf ongeveer 414 W" in e.text
-    assert "laadt hij 3,3 kW, waarvan 2,3 kW van het net" in e.text
+    assert "tussen 414 en 1380 W overschot" in e.text
+    assert "hoogstens 966 W" in e.text
     assert e.lines[0] == "**Nu**: wacht op zonne-overschot."
