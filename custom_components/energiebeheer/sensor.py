@@ -135,6 +135,16 @@ SENSORS: tuple[EbSensorDescription, ...] = (
         device=SOURCE_APS,
         source=SOURCE_APS,
     ),
+    *(
+        _power(
+            f"pv_apsystems_paneel_{i}_vermogen",
+            lambda d, i=i: d.aps.panel_power_w[i - 1] if d.aps else None,
+            lambda d: d.aps is not None,
+            device=SOURCE_APS,
+            source=SOURCE_APS,
+        )
+        for i in (1, 2)
+    ),
     _power("pv_totaal_vermogen", lambda d: d.p_pv, lambda d: d.p_pv is not None),
     _power(
         "laadpaal_vermogen",
@@ -238,6 +248,16 @@ SENSORS: tuple[EbSensorDescription, ...] = (
         lambda d: SOURCE_APS in d.device_energy_kwh,
         device=SOURCE_APS,
         source=SOURCE_APS,
+    ),
+    *(
+        _energy(
+            f"pv_apsystems_paneel_{i}_energie",
+            lambda d, i=i: d.device_energy_kwh.get(f"{SOURCE_APS}_{i}"),
+            lambda d, i=i: f"{SOURCE_APS}_{i}" in d.device_energy_kwh,
+            device=SOURCE_APS,
+            source=SOURCE_APS,
+        )
+        for i in (1, 2)
     ),
     _energy(
         "laadpaal_energie",

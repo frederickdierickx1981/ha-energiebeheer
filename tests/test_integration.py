@@ -16,6 +16,7 @@ from custom_components.energiebeheer.const import (
     CONF_AMTRON_HOST,
     CONF_AMTRON_PORT,
     CONF_AMTRON_UNIT,
+    CONF_APS_HOST,
     CONF_GRID_EXPORT,
     CONF_GRID_IMPORT,
     CONF_NIKO_PEAK,
@@ -24,6 +25,7 @@ from custom_components.energiebeheer.const import (
     CONF_SMA_UNIT,
     DOMAIN,
 )
+from custom_components.energiebeheer.devices.apsystems import ApsReading
 from custom_components.energiebeheer.frank import FrankTokens
 from custom_components.energiebeheer.logic.prices import PriceSlot
 
@@ -184,6 +186,23 @@ async def test_charger_control(hass: HomeAssistant) -> None:
     assert await hass.config_entries.async_unload(entry.entry_id)
     server.close()
     await server.wait_closed()
+
+
+async def test_apsystems_panels(hass: HomeAssistant) -> None:
+    async def read(self):
+        return ApsReading(power_w=300, energy_kwh=5.5, panel_power_w=(180, 120), panel_energy_kwh=(3.0, 2.5))
+
+    _grid(hass, 0, 0)
+    with patch("custom_components.energiebeheer.devices.apsystems.ApsystemsEz1.read", read):
+        entry = await _setup(hass, **{CONF_APS_HOST: "127.0.0.1"})
+
+    assert _value(hass, "sensor.pv_apsystems_vermogen") == 300
+    assert _value(hass, "sensor.pv_apsystems_paneel_1_vermogen") == 180
+    assert _value(hass, "sensor.pv_apsystems_paneel_2_vermogen") == 120
+    assert _value(hass, "sensor.pv_apsystems_energie") == 5.5
+    assert _value(hass, "sensor.pv_apsystems_paneel_1_energie") == 3.0
+    assert _value(hass, "sensor.pv_apsystems_paneel_2_energie") == 2.5
+    assert await hass.config_entries.async_unload(entry.entry_id)
 
 
 async def test_grid_unavailable(hass: HomeAssistant) -> None:

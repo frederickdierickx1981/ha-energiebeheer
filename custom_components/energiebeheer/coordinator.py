@@ -412,6 +412,8 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
         self._reachable[source] = True
         if (energy := getattr(reading, "energy_kwh", None)) is not None:
             self.device_energy_kwh[source] = energy
+        for i, panel in enumerate(getattr(reading, "panel_energy_kwh", ()), start=1):
+            self.device_energy_kwh[f"{source}_{i}"] = panel
         return reading
 
     def _niko_peak_kw(self) -> float | None:
