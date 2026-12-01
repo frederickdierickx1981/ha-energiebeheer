@@ -507,7 +507,9 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
             if self.amtron is not None
             else None
         )
-        niko_state, blocks = await self._niko_control(now, p_surplus, p_net)
+        max_a = max(self.settings.min_a, self.settings.max_a)
+        car_wants_sun = connected and mode == MODE_PV and charge is not None and charge.current_a < max_a
+        niko_state, blocks = await self._niko_control(now, p_net, car_wants_sun)
         self._last_cycle = now
         last_q = self.peak.last_quarter
         return EnergyData(
@@ -1059,13 +1061,14 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
         _LOGGER.info("Niko: %s hersteld naar %.1f °C", entity_id, entry["orig"])
 
     async def _niko_control(
-        self, now: datetime, p_surplus: float | None, p_net: float | None
+        self, now: datetime, p_net: float | None, car_wants_sun: bool = False
     ) -> tuple[str, list[Block]]:
         s = self.settings
         blocks = self._niko_blocks(now)
         block = next((b for b in blocks if b.start <= now < b.end), None) if s.niko_mode == NIKO_AUTO else None
         if s.niko_preheat and block is None:
-            preheat = self._preheat.step(now, p_surplus, p_net, s.niko_preheat_min_w)
+            export = -p_net if p_net is not None else None
+            preheat = self._preheat.step(now, export, p_net, s.niko_preheat_min_w, car_wants_sun)
         else:
             self._preheat.reset()
             preheat = False

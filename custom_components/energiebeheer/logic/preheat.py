@@ -1,4 +1,4 @@
-"""Pre-heating on solar surplus: raise the Niko setpoint while the sun covers the heat pump."""
+"""Pre-heating on solar surplus: raise the Niko setpoint with the sun the car leaves over."""
 
 from __future__ import annotations
 
@@ -27,12 +27,15 @@ class SolarPreheat:
         self.active = False
         self._since = None
 
-    def step(self, now: datetime, surplus_w: float | None, net_w: float | None, start_w: float) -> bool:
+    def step(
+        self, now: datetime, export_w: float | None, net_w: float | None, start_w: float, car_wants_sun: bool
+    ) -> bool:
+        """The car goes first: start only on export it cannot take, stop when it wants more sun."""
         if self.active:
-            switch = net_w is None or net_w > MAX_IMPORT_W
+            switch = car_wants_sun or net_w is None or net_w > MAX_IMPORT_W
             delay, hold = STOP_DELAY, MIN_ON
         else:
-            switch = surplus_w is not None and surplus_w >= start_w
+            switch = not car_wants_sun and export_w is not None and export_w >= start_w
             delay, hold = START_DELAY, MIN_OFF
         if not switch:
             self._since = None
