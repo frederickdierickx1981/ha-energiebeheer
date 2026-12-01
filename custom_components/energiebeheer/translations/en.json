@@ -206,6 +206,16 @@
           "auto_zon": "Auto solar"
         }
       },
+      "laad_auto": {
+        "name": "Car at the charger",
+        "state": {
+          "macan": "Porsche Macan Electric",
+          "macan_4": "Porsche Macan 4 / 4S Electric",
+          "macan_turbo": "Porsche Macan GTS / Turbo Electric",
+          "mini_se": "Mini Cooper SE (2020–2024)",
+          "andere": "Other (own consumption)"
+        }
+      },
       "niko_tariefverlaging": {
         "name": "Niko setback on expensive tariff",
         "state": {
@@ -229,7 +239,8 @@
         "laadmodus": { "name": "Charge mode", "description": "Empty = current; with only a planning type it becomes Planning." },
         "laadplanning": { "name": "Charge planning", "description": "Planning type for charge mode Planning." },
         "laaddoel_km": { "name": "Charge target", "description": "How many km to add before departure." },
-        "verbruik": { "name": "Car consumption", "description": "kWh/100 km as the car shows it." },
+        "auto": { "name": "Car", "description": "Which car is at the charger; sets the consumption." },
+        "verbruik": { "name": "Car consumption", "description": "kWh/100 km as the car shows it (only for Other)." },
         "noodbuffer_km": { "name": "Emergency buffer", "description": "Charge this many km fast first." },
         "netaandeel": { "name": "Grid share in solar mode", "description": "Share of the minimum charge power the grid may top up, to start with little sun." },
         "piekgrens": { "name": "Peak limit", "description": "Quarter-hour average not to exceed." },
@@ -243,6 +254,15 @@
     },
     "laadplanning": {
       "options": { "eenmalig": "Once", "auto_tarief": "Auto cheap tariff", "auto_zon": "Auto solar" }
+    },
+    "auto": {
+      "options": {
+        "macan": "Porsche Macan Electric",
+        "macan_4": "Porsche Macan 4 / 4S Electric",
+        "macan_turbo": "Porsche Macan GTS / Turbo Electric",
+        "mini_se": "Mini Cooper SE (2020–2024)",
+        "andere": "Other (own consumption)"
+      }
     }
   }
 }

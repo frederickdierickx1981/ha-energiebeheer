@@ -193,6 +193,20 @@ async def test_charger_control(hass: HomeAssistant) -> None:
     assert "Netaandeel 70 %" in sim["uitleg"]
     assert _value(hass, "number.laad_doel_km") == 100  # simulation changes nothing
 
+    sim = await hass.services.async_call(
+        "energiebeheer", "simuleer", {"auto": "mini_se", "laaddoel_km": 100}, blocking=True, return_response=True
+    )
+    assert sim["plan"]["nodig_kwh"] == pytest.approx(17.89, abs=0.01)  # 16.1 kWh/100 km / 0.9
+    assert "Mini Cooper SE" in sim["uitleg"]
+
+    assert hass.states.get("number.laad_verbruik").state == "20"
+    await hass.services.async_call(
+        "select", "select_option", {"entity_id": "select.laad_auto", "option": "macan_4"}, blocking=True
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get("number.laad_verbruik").state == "unavailable"
+    assert hass.states.get("sensor.laadplan").attributes["nodig_kwh"] == pytest.approx(22.44, abs=0.01)
+
     await hass.services.async_call(
         "number", "set_value", {"entity_id": "number.laad_doel_km", "value": 0}, blocking=True
     )

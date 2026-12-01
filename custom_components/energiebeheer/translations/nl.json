@@ -206,6 +206,16 @@
           "auto_zon": "Auto zon"
         }
       },
+      "laad_auto": {
+        "name": "Auto aan de laadpaal",
+        "state": {
+          "macan": "Porsche Macan Electric",
+          "macan_4": "Porsche Macan 4 / 4S Electric",
+          "macan_turbo": "Porsche Macan GTS / Turbo Electric",
+          "mini_se": "Mini Cooper SE (2020–2024)",
+          "andere": "Andere (eigen verbruik)"
+        }
+      },
       "niko_tariefverlaging": {
         "name": "Niko-verlaging bij duur tarief",
         "state": {
@@ -229,7 +239,8 @@
         "laadmodus": { "name": "Laadmodus", "description": "Leeg = huidige; met enkel een laadplanning wordt het Planning." },
         "laadplanning": { "name": "Laadplanning", "description": "Soort planning bij laadmodus Planning." },
         "laaddoel_km": { "name": "Laaddoel", "description": "Hoeveel km bijladen vóór vertrek." },
-        "verbruik": { "name": "Verbruik auto", "description": "kWh/100 km zoals de auto toont." },
+        "auto": { "name": "Auto", "description": "Welke auto aan de laadpaal hangt; bepaalt het verbruik." },
+        "verbruik": { "name": "Verbruik auto", "description": "kWh/100 km zoals de auto toont (enkel bij Andere)." },
         "noodbuffer_km": { "name": "Noodbuffer", "description": "Eerst zoveel km meteen snel laden." },
         "netaandeel": { "name": "Netaandeel bij Zon", "description": "Hoeveel % van het minimale laadvermogen het net mag aanvullen, om met weinig zon te starten." },
         "piekgrens": { "name": "Piekgrens", "description": "Kwartiergemiddelde dat niet overschreden mag worden." },
@@ -243,6 +254,15 @@
     },
     "laadplanning": {
       "options": { "eenmalig": "Eenmalig", "auto_tarief": "Auto voordelig tarief", "auto_zon": "Auto zon" }
+    },
+    "auto": {
+      "options": {
+        "macan": "Porsche Macan Electric",
+        "macan_4": "Porsche Macan 4 / 4S Electric",
+        "macan_turbo": "Porsche Macan GTS / Turbo Electric",
+        "mini_se": "Mini Cooper SE (2020–2024)",
+        "andere": "Andere (eigen verbruik)"
+      }
     }
   }
 }

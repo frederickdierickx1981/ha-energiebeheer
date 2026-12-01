@@ -45,6 +45,8 @@ class ExplainInput:
     plan: ChargePlan | None
     house_w: Callable[[datetime], float]
     reason: str | None = None
+    car: str | None = None  # preset name, None = own consumption
+    consumption: float | None = None  # kWh/100 km as the car shows it
 
 
 @dataclass(frozen=True)
@@ -177,7 +179,12 @@ def _explain_plan(i: ExplainInput, budget_w: float, limit_text: str) -> Explanat
     target_kwh = i.target_km * i.kwh_per_km
     dep = _hm(p.departure, tz)
 
-    goal = f"**Doel**: {i.target_km:.0f} km = {_num(target_kwh)} kWh uit het net (verbruik + laadverlies)."
+    goal = f"**Doel**: {i.target_km:.0f} km = {_num(target_kwh)} kWh uit het net"
+    if i.consumption is not None:
+        who = f"{i.car}, " if i.car else ""
+        goal += f" ({who}{_num(i.consumption)} kWh/100 km + 10 % laadverlies)."
+    else:
+        goal += " (verbruik + laadverlies)."
     if session > 0.05:
         goal += f" Al geladen: {_num(session)} kWh, nog nodig: {_num(need_kwh)} kWh (~{need_kwh / i.kwh_per_km:.0f} km)."
     lines = [goal]

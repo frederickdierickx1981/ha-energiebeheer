@@ -13,6 +13,7 @@ from . import EnergiebeheerConfigEntry
 from .const import NIKO_MODES, NIKO_OFF
 from .coordinator import EnergiebeheerCoordinator
 from .entity import device_info
+from .logic.cars import CAR_OPTIONS, CAR_OTHER
 from .logic.charge import MODE_FAST, MODE_PLAN, MODES
 from .logic.plan import PLAN_CHEAP, PLAN_MODES
 
@@ -33,6 +34,10 @@ SELECTS = (
     EbSelectDescription(
         key="laden_planning", translation_key="laden_planning", options=PLAN_MODES, setting="plan_mode",
         default=PLAN_CHEAP, needs_charger=True, needs_planning=True,
+    ),
+    EbSelectDescription(
+        key="laad_auto", translation_key="laad_auto", options=CAR_OPTIONS, setting="car", default=CAR_OTHER,
+        needs_charger=True,
     ),
     EbSelectDescription(
         key="niko_tariefverlaging", translation_key="niko_tariefverlaging", options=NIKO_MODES,
@@ -83,6 +88,7 @@ class EbSelect(SelectEntity, RestoreEntity):
         setattr(self.coordinator.settings, self.entity_description.setting, self._attr_current_option)
         self.coordinator.settings_listeners.append(self._sync)
         self.async_on_remove(lambda: self.coordinator.settings_listeners.remove(self._sync))
+        self.coordinator.notify_settings()  # availability of dependent entities
 
     @property
     def available(self) -> bool:

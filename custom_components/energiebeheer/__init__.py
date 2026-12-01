@@ -15,6 +15,7 @@ from homeassistant.helpers.typing import ConfigType
 
 from .const import DOMAIN
 from .coordinator import EnergiebeheerCoordinator, entry_config
+from .logic.cars import CAR_OPTIONS
 from .logic.charge import MODE_PLAN, MODES
 from .logic.plan import PLAN_MODES
 
@@ -26,6 +27,7 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 SIMULATE_FIELDS = {
     "laadmodus": ("mode", vol.In(MODES)),
     "laadplanning": ("plan_mode", vol.In(PLAN_MODES)),
+    "auto": ("car", vol.In(CAR_OPTIONS)),
     "laaddoel_km": ("target_km", vol.All(vol.Coerce(float), vol.Range(0, 1000))),
     "verbruik": ("consumption", vol.All(vol.Coerce(float), vol.Range(5, 60))),
     "noodbuffer_km": ("buffer_km", vol.All(vol.Coerce(float), vol.Range(0, 1000))),

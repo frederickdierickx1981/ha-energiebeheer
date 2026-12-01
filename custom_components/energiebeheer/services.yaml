@@ -18,6 +18,11 @@ simuleer:
           step: 10
           unit_of_measurement: km
           mode: box
+    auto:
+      selector:
+        select:
+          options: ["macan", "macan_4", "macan_turbo", "mini_se", "andere"]
+          translation_key: auto
     verbruik:
       selector:
         number:

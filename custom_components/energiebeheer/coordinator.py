@@ -97,6 +97,7 @@ from .logic.charge import (
     ChargeInputs,
 )
 from .logic.energy import RiemannCounter
+from .logic.cars import CAR_OTHER, CARS
 from .logic.explain import ExplainInput, Explanation, explain
 from .logic.house import HouseProfile
 from .logic.peak import (
@@ -155,7 +156,8 @@ class Settings:
     plan_mode: str = PLAN_CHEAP
     target_km: float = 100.0
     buffer_km: float = 0.0
-    consumption: float = 20.0  # kWh/100 km as the car shows it
+    consumption: float = 20.0  # kWh/100 km as the car shows it, used for car "andere"
+    car: str = CAR_OTHER
     departure: time = time(7, 0)
     niko_mode: str = NIKO_OFF
     niko_delta: float = 0.5
@@ -166,9 +168,13 @@ class Settings:
     niko_max_blocks: float = 2.0
 
     @property
+    def car_consumption(self) -> float:
+        return CARS[self.car][1] if self.car in CARS else self.consumption
+
+    @property
     def kwh_per_km(self) -> float:
         """From the grid, charging losses included."""
-        return self.consumption / 100 / CHARGE_EFFICIENCY
+        return self.car_consumption / 100 / CHARGE_EFFICIENCY
 
     @property
     def target_kwh(self) -> float:
@@ -874,6 +880,8 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
                 session_kwh=session,
                 target_km=s.target_km,
                 kwh_per_km=s.kwh_per_km,
+                car=CARS[s.car][0] if s.car in CARS else None,
+                consumption=s.car_consumption,
                 buffer_km=s.buffer_km,
                 grid_share_pct=s.grid_share_pct,
                 limit_kw=limit_kw,
@@ -901,6 +909,8 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
             "samenvatting": result.summary,
             "uitleg": result.text,
             "laadmodus": s.mode,
+            "auto": CARS[s.car][0] if s.car in CARS else None,
+            "verbruik": s.car_consumption,
             "laaddoel_km": s.target_km,
             "laaddoel_kwh": round(s.target_kwh, 2),
         }
