@@ -42,6 +42,7 @@ def _plan_attrs(d: EnergyData) -> dict[str, Any]:
         "planning": d.plan_mode,
         "vertrek": p.departure.isoformat(),
         "nodig_kwh": round(p.need_wh / 1000, 2),
+        "nodig_km": round(p.need_wh / 1000 / d.kwh_per_km),
         "zon_kwh": round(p.solar_wh / 1000, 2),
         "net_kwh": round(p.grid_wh / 1000, 2),
         "verwachte_kost_eur": round(p.cost_eur, 2),
@@ -349,6 +350,15 @@ SENSORS: tuple[EbSensorDescription, ...] = (
         source=SOURCE_AMTRON,
     ),
     EbSensorDescription(
+        key="laad_uitleg",
+        translation_key="laad_uitleg",
+        value_fn=lambda d: d.explanation.summary[:255] if d.explanation else None,
+        available_fn=lambda d: d.explanation is not None,
+        attrs_fn=lambda d: {"tekst": d.explanation.text} if d.explanation else {},
+        device=SOURCE_AMTRON,
+        source=SOURCE_AMTRON,
+    ),
+    EbSensorDescription(
         key="pv_prognose_nu",
         translation_key="pv_prognose_nu",
         native_unit_of_measurement=UnitOfPower.WATT,
@@ -409,7 +419,9 @@ async def async_setup_entry(
 
 class EbSensor(CoordinatorEntity[EnergiebeheerCoordinator], SensorEntity):
     _attr_has_entity_name = True
-    _unrecorded_attributes = frozenset({"prijzen", "historiek", "prognose", "kwartieren", "dure_blokken", "verlaagd"})
+    _unrecorded_attributes = frozenset(
+        {"prijzen", "historiek", "prognose", "kwartieren", "dure_blokken", "verlaagd", "tekst"}
+    )
     entity_description: EbSensorDescription
 
     def __init__(

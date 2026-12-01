@@ -1,0 +1,55 @@
+simuleer:
+  fields:
+    laadmodus:
+      selector:
+        select:
+          options: ["uit", "zon", "snel", "planning"]
+          translation_key: laadmodus
+    laadplanning:
+      selector:
+        select:
+          options: ["eenmalig", "auto_tarief", "auto_zon"]
+          translation_key: laadplanning
+    laaddoel_km:
+      selector:
+        number:
+          min: 0
+          max: 1000
+          step: 10
+          unit_of_measurement: km
+          mode: box
+    verbruik:
+      selector:
+        number:
+          min: 5
+          max: 60
+          step: 0.5
+          unit_of_measurement: kWh/100 km
+          mode: box
+    noodbuffer_km:
+      selector:
+        number:
+          min: 0
+          max: 1000
+          step: 10
+          unit_of_measurement: km
+          mode: box
+    netaandeel:
+      selector:
+        number:
+          min: 0
+          max: 90
+          step: 5
+          unit_of_measurement: "%"
+          mode: box
+    piekgrens:
+      selector:
+        number:
+          min: 1
+          max: 25
+          step: 0.1
+          unit_of_measurement: kW
+          mode: box
+    vertrektijd:
+      selector:
+        time:

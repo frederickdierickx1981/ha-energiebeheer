@@ -41,6 +41,7 @@ from .const import (
     CONF_STALE_TIMEOUT,
     CONF_WEATHER,
     CHARGER_KEEPALIVE,
+    CHARGE_EFFICIENCY,
     DATA_FRANK_AUTH,
     DATA_FRANK_REFRESH,
     DATA_FRANK_SITE,
@@ -96,6 +97,7 @@ from .logic.charge import (
     ChargeInputs,
 )
 from .logic.energy import RiemannCounter
+from .logic.explain import ExplainInput, Explanation, explain
 from .logic.house import HouseProfile
 from .logic.peak import (
     PeakTracker,
@@ -151,8 +153,9 @@ class Settings:
     grid_share_pct: float = 0.0
     tariffs: Tariffs = field(default_factory=Tariffs)
     plan_mode: str = PLAN_CHEAP
-    target_kwh: float = 20.0
-    buffer_kwh: float = 0.0
+    target_km: float = 100.0
+    buffer_km: float = 0.0
+    consumption: float = 20.0  # kWh/100 km as the car shows it
     departure: time = time(7, 0)
     niko_mode: str = NIKO_OFF
     niko_delta: float = 0.5
@@ -161,6 +164,19 @@ class Settings:
     niko_threshold: float = 0.0  # €/kWh, 0 = only the percentile
     niko_min_minutes: float = 60.0
     niko_max_blocks: float = 2.0
+
+    @property
+    def kwh_per_km(self) -> float:
+        """From the grid, charging losses included."""
+        return self.consumption / 100 / CHARGE_EFFICIENCY
+
+    @property
+    def target_kwh(self) -> float:
+        return self.target_km * self.kwh_per_km
+
+    @property
+    def buffer_kwh(self) -> float:
+        return self.buffer_km * self.kwh_per_km
 
 
 @dataclass
@@ -213,6 +229,8 @@ class EnergyData:
     session_kwh: float | None = None
     plan: ChargePlan | None = None
     plan_mode: str = PLAN_CHEAP
+    kwh_per_km: float = 0.2
+    explanation: Explanation | None = None
     niko_state: str = NIKO_STATE_OFF
     niko_blocks: list[dict[str, Any]] = field(default_factory=list)
     niko_lowered: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -467,6 +485,14 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
         plan = self._plan(now, limit_kw, connected, session)
         mode, reasons = self._charge_mode(now, connected, session, plan)
         charge = await self._control(now, amtron, p_net, p_surplus, allowed, mode, reasons)
+        explanation = (
+            self._explain(
+                now, self.settings, limit_kw, connected, session, plan, price_data.get("price_now"),
+                charge.reason if charge else None,
+            )
+            if self.amtron is not None
+            else None
+        )
         niko_state, blocks = await self._niko_control(now)
         self._last_cycle = now
         last_q = self.peak.last_quarter
@@ -505,6 +531,8 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
             session_kwh=session,
             plan=plan,
             plan_mode=self.settings.plan_mode,
+            kwh_per_km=self.settings.kwh_per_km,
+            explanation=explanation,
             niko_state=niko_state,
             niko_blocks=[
                 {"start": b.start.isoformat(), "einde": b.end.isoformat(), "prijs": round(b.avg_price, 5)}
@@ -756,11 +784,10 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
         for listener in self.settings_listeners:
             listener()
 
-    def _departure(self, now: datetime) -> datetime:
+    def _departure(self, now: datetime, s: Settings | None = None) -> datetime:
+        departure = (s or self.settings).departure
         local = dt_util.as_local(now)
-        dep = local.replace(
-            hour=self.settings.departure.hour, minute=self.settings.departure.minute, second=0, microsecond=0
-        )
+        dep = local.replace(hour=departure.hour, minute=departure.minute, second=0, microsecond=0)
         return dep if dep > local else dep + timedelta(days=1)
 
     def _quarters(self, now: datetime) -> list[Quarter]:
@@ -777,8 +804,15 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
                 t += QUARTER
         return out
 
-    def _plan(self, now: datetime, limit_kw: float, connected: bool, session: float | None) -> ChargePlan | None:
-        s = self.settings
+    def _plan(
+        self,
+        now: datetime,
+        limit_kw: float,
+        connected: bool,
+        session: float | None,
+        s: Settings | None = None,
+    ) -> ChargePlan | None:
+        s = s or self.settings
         if self.amtron is None or s.mode != MODE_PLAN:
             return None
         quarters = self._quarters(now)
@@ -789,7 +823,7 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
             s.plan_mode,
             quarters,
             now,
-            self._departure(now),
+            self._departure(now, s),
             need,
             budget_w=limit_kw * 1000 * (1 - s.margin_pct / 100),
             p_min_w=VOLTAGE * s.min_a,
@@ -818,6 +852,70 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
         self._plan_lock = None
         wait = REASON_WAIT_TARIFF if plan.next_grid(now) is not None else REASON_WAIT_SUN
         return MODE_PV, {REASON_WAIT_SUN: wait}
+
+    def _explain(
+        self,
+        now: datetime,
+        s: Settings,
+        limit_kw: float,
+        connected: bool,
+        session: float | None,
+        plan: ChargePlan | None,
+        price_now: float | None,
+        reason: str | None,
+    ) -> Explanation:
+        return explain(
+            ExplainInput(
+                now=now,
+                tz=dt_util.get_default_time_zone(),
+                mode=s.mode,
+                plan_mode=s.plan_mode,
+                connected=connected,
+                session_kwh=session,
+                target_km=s.target_km,
+                kwh_per_km=s.kwh_per_km,
+                buffer_km=s.buffer_km,
+                grid_share_pct=s.grid_share_pct,
+                limit_kw=limit_kw,
+                margin_pct=s.margin_pct,
+                min_a=int(s.min_a),
+                max_a=int(max(s.min_a, s.max_a)),
+                month_peak_kw=self.peak.month_peak_kw,
+                price_now=price_now,
+                plan=plan,
+                house_w=self.house.expected,
+                reason=reason,
+            )
+        )
+
+    def simulate(self, overrides: dict[str, Any]) -> dict[str, Any]:
+        """What-if for energiebeheer.simuleer: the car plugged in now, nothing is sent to the charger."""
+        s = replace(self.settings, **overrides)
+        now = dt_util.utcnow()
+        limit_kw = effective_limit_kw(s.limit_kw, self.peak.month_peak_kw, s.dynamic)
+        session = self._session_kwh or 0.0
+        plan = self._plan(now, limit_kw, True, session, s)
+        price_now = self.data.price_now if self.data else None
+        result = self._explain(now, s, limit_kw, True, session, plan, price_now, None)
+        response: dict[str, Any] = {
+            "samenvatting": result.summary,
+            "uitleg": result.text,
+            "laadmodus": s.mode,
+            "laaddoel_km": s.target_km,
+            "laaddoel_kwh": round(s.target_kwh, 2),
+        }
+        if plan is not None:
+            response["plan"] = {
+                "planning": s.plan_mode,
+                "vertrek": plan.departure.isoformat(),
+                "nodig_kwh": round(plan.need_wh / 1000, 2),
+                "zon_kwh": round(plan.solar_wh / 1000, 2),
+                "net_kwh": round(plan.grid_wh / 1000, 2),
+                "verwachte_kost_eur": round(plan.cost_eur, 2),
+                "haalbaar": plan.feasible,
+                "kwartieren": [q.isoformat() for q in plan.grid],
+            }
+        return response
 
     # --- charger control (5.3, 5.5) ---
 

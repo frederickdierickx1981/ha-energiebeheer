@@ -4,15 +4,54 @@ from __future__ import annotations
 
 from typing import Any
 
+import voluptuous as vol
+
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.typing import ConfigType
 
+from .const import DOMAIN
 from .coordinator import EnergiebeheerCoordinator, entry_config
+from .logic.charge import MODE_PLAN, MODES
+from .logic.plan import PLAN_MODES
 
 PLATFORMS = [Platform.SENSOR, Platform.NUMBER, Platform.SELECT, Platform.SWITCH, Platform.TIME]
 
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+# service field -> Settings attribute
+SIMULATE_FIELDS = {
+    "laadmodus": ("mode", vol.In(MODES)),
+    "laadplanning": ("plan_mode", vol.In(PLAN_MODES)),
+    "laaddoel_km": ("target_km", vol.All(vol.Coerce(float), vol.Range(0, 1000))),
+    "verbruik": ("consumption", vol.All(vol.Coerce(float), vol.Range(5, 60))),
+    "noodbuffer_km": ("buffer_km", vol.All(vol.Coerce(float), vol.Range(0, 1000))),
+    "netaandeel": ("grid_share_pct", vol.All(vol.Coerce(float), vol.Range(0, 90))),
+    "piekgrens": ("limit_kw", vol.All(vol.Coerce(float), vol.Range(1, 25))),
+    "vertrektijd": ("departure", cv.time),
+}
+SIMULATE_SCHEMA = vol.Schema({vol.Optional(k): v for k, (_, v) in SIMULATE_FIELDS.items()})
+
 type EnergiebeheerConfigEntry = ConfigEntry[EnergiebeheerCoordinator]
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    async def simulate(call: ServiceCall) -> ServiceResponse:
+        entries = hass.config_entries.async_loaded_entries(DOMAIN)
+        if not entries or entries[0].runtime_data.amtron is None:
+            raise ServiceValidationError("Energiebeheer met laadpaal is niet geladen.")
+        overrides = {SIMULATE_FIELDS[k][0]: v for k, v in call.data.items()}
+        if "plan_mode" in overrides and "mode" not in overrides:
+            overrides["mode"] = MODE_PLAN
+        return entries[0].runtime_data.simulate(overrides)
+
+    hass.services.async_register(
+        DOMAIN, "simuleer", simulate, schema=SIMULATE_SCHEMA, supports_response=SupportsResponse.ONLY
+    )
+    return True
 
 
 def _signature(entry: ConfigEntry) -> dict[str, Any]:

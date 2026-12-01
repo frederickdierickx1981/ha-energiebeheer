@@ -154,6 +154,7 @@
       },
       "laad_sessie_energie": { "name": "Geladen deze sessie" },
       "laadplan": { "name": "Volgend gepland laden" },
+      "laad_uitleg": { "name": "Laaduitleg" },
       "pv_prognose_nu": { "name": "PV-prognose nu" },
       "pv_prognose_vandaag": { "name": "PV-prognose vandaag" },
       "pv_prognose_morgen": { "name": "PV-prognose morgen" },
@@ -176,9 +177,10 @@
       "tarief_groenestroom": { "name": "Groenestroomcertificaten" },
       "tarief_wkk": { "name": "WKK-certificaten" },
       "tarief_injectiekost": { "name": "Injectiekost" },
-      "laad_doel": { "name": "Laaddoel" },
+      "laad_doel_km": { "name": "Laaddoel" },
       "laad_net_aandeel": { "name": "Netaandeel bij Zon" },
-      "laad_noodbuffer": { "name": "Noodbuffer" },
+      "laad_noodbuffer_km": { "name": "Noodbuffer" },
+      "laad_verbruik": { "name": "Verbruik auto" },
       "niko_verlaging": { "name": "Niko-verlaging" },
       "niko_min_temp": { "name": "Niko minimumtemperatuur" },
       "niko_duur_aandeel": { "name": "Duurste deel van de dag" },
@@ -217,6 +219,30 @@
     },
     "switch": {
       "dynamische_piek": { "name": "Dynamische piek" }
+    }
+  },
+  "services": {
+    "simuleer": {
+      "name": "Simuleer laden",
+      "description": "Wat als de auto nu aangesloten wordt met deze instellingen? Stuurt niets aan; lege velden nemen de huidige instelling.",
+      "fields": {
+        "laadmodus": { "name": "Laadmodus", "description": "Leeg = huidige; met enkel een laadplanning wordt het Planning." },
+        "laadplanning": { "name": "Laadplanning", "description": "Soort planning bij laadmodus Planning." },
+        "laaddoel_km": { "name": "Laaddoel", "description": "Hoeveel km bijladen vóór vertrek." },
+        "verbruik": { "name": "Verbruik auto", "description": "kWh/100 km zoals de auto toont." },
+        "noodbuffer_km": { "name": "Noodbuffer", "description": "Eerst zoveel km meteen snel laden." },
+        "netaandeel": { "name": "Netaandeel bij Zon", "description": "Max. aandeel netstroom bij laden op zon." },
+        "piekgrens": { "name": "Piekgrens", "description": "Kwartiergemiddelde dat niet overschreden mag worden." },
+        "vertrektijd": { "name": "Vertrektijd", "description": "Tegen wanneer het laaddoel gehaald moet zijn." }
+      }
+    }
+  },
+  "selector": {
+    "laadmodus": {
+      "options": { "uit": "Uit", "zon": "Zon", "snel": "Snel", "planning": "Planning" }
+    },
+    "laadplanning": {
+      "options": { "eenmalig": "Eenmalig", "auto_tarief": "Auto voordelig tarief", "auto_zon": "Auto zon" }
     }
   }
 }

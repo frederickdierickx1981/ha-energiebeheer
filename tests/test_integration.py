@@ -173,15 +173,32 @@ async def test_charger_control(hass: HomeAssistant) -> None:
     assert hass.states.get("sensor.laad_reden").state in ("gepland", "piekgrens")
     plan = hass.states.get("sensor.laadplan")
     assert plan.state != "unavailable"
-    assert plan.attributes["nodig_kwh"] == 20
+    assert plan.attributes["nodig_kwh"] == pytest.approx(22.22, abs=0.01)  # 100 km x 20 kWh/100 km / 0.9
+    assert plan.attributes["nodig_km"] == 100
     assert plan.attributes["kwartieren"]
     assert hass.states.get("time.vertrektijd").state == "07:00:00"
+    uitleg = hass.states.get("sensor.laad_uitleg")
+    assert uitleg.state.startswith("Gepland: 100 km")
+    assert "**Doel**: 100 km" in uitleg.attributes["tekst"]
+
+    sim = await hass.services.async_call(
+        "energiebeheer",
+        "simuleer",
+        {"laadplanning": "auto_tarief", "laaddoel_km": 50, "netaandeel": 70},
+        blocking=True,
+        return_response=True,
+    )
+    assert sim["laadmodus"] == "planning"
+    assert sim["plan"]["nodig_kwh"] == pytest.approx(11.11, abs=0.01)
+    assert "netaandeel 70 %" in sim["uitleg"]
+    assert _value(hass, "number.laad_doel_km") == 100  # simulation changes nothing
 
     await hass.services.async_call(
-        "number", "set_value", {"entity_id": "number.laad_doel", "value": 0}, blocking=True
+        "number", "set_value", {"entity_id": "number.laad_doel_km", "value": 0}, blocking=True
     )
     await hass.async_block_till_done()
     assert hass.states.get("sensor.laad_reden").state == "doel_bereikt"
+    assert hass.states.get("sensor.laad_uitleg").state == "Laaddoel bereikt (0 km)."
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     server.close()
