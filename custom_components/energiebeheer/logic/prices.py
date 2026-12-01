@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from math import ceil
 
 
 @dataclass(frozen=True)
@@ -97,9 +98,9 @@ def average_price(slots: list[PriceSlot], start: datetime, end: datetime, t: Tar
 
 @dataclass(frozen=True)
 class Delay:
-    start_h: int  # delay setting when it counts to the start
-    end_h: int  # delay setting when it counts to the end ("klaar over")
-    start: datetime
+    start_h: int  # delay to set now when it counts to the start, rounded up
+    end_h: int  # delay to set now when it counts to the end ("klaar over"), rounded up
+    start: datetime  # ideal start, on a price-slot boundary so it stays put as time passes
     avg: float  # €/kWh over the priced part of the programme
     avg_now: float | None  # €/kWh when started right away
 
@@ -112,31 +113,31 @@ def best_delay(
     priced_h: float | None = None,
     max_h: int = 24,
 ) -> Delay | None:
-    """Cheapest whole-hour delay for an appliance, for both kinds of delay setting.
+    """Cheapest start for an appliance and the whole-hour delay settings that reach it.
 
     Only the first ``priced_h`` hours count for the price (e.g. a dishwasher dries without power).
     """
     duration = timedelta(hours=duration_h)
     priced = timedelta(hours=priced_h if priced_h is not None else duration_h)
-    starts: list[tuple[float, datetime, int, int]] = []
-    for h in range(max_h + 1):
-        start = now + timedelta(hours=h)  # counts to the start
-        if (avg := average_price(slots, start, start + priced, t)) is not None:
-            starts.append((avg, start, h, -1))
-        end_start = now + timedelta(hours=h) - duration  # counts to the end
-        if end_start >= now and (avg := average_price(slots, end_start, end_start + priced, t)) is not None:
-            starts.append((avg, end_start, -1, h))
-    by_start = [x for x in starts if x[2] >= 0]
-    by_end = [x for x in starts if x[3] >= 0]
-    if not by_start or not by_end:
+    horizon = now + timedelta(hours=max_h)
+    candidates = [now] + [s.start for s in slots if now < s.start <= horizon]
+    options = [
+        (avg, start)
+        for start in candidates
+        if (avg := average_price(slots, start, start + priced, t)) is not None
+    ]
+    if not options:
         return None
-    best_s = min(by_start, key=lambda x: (x[0], x[2]))
-    best_e = min(by_end, key=lambda x: (x[0], x[3]))
+    avg, start = min(options)
+
+    def hours(until: datetime) -> int:
+        return ceil((until - now).total_seconds() / 3600)
+
     return Delay(
-        start_h=best_s[2],
-        end_h=best_e[3],
-        start=best_s[1],
-        avg=best_s[0],
+        start_h=hours(start),
+        end_h=hours(start + duration),
+        start=start,
+        avg=avg,
         avg_now=average_price(slots, now, now + priced, t),
     )
 
