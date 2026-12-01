@@ -126,6 +126,7 @@
       "stroomprijs_injectie": { "name": "Stroomprijs injectie" },
       "goedkoopste_2u_start": { "name": "Goedkoopste 2 uur" },
       "goedkoopste_2u_prijs": { "name": "Prijs goedkoopste 2 uur" },
+      "vaatwas_uitstel": { "name": "Vaatwas uitstel" },
       "prijsadvies": {
         "name": "Prijsadvies",
         "state": {

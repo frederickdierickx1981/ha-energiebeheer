@@ -20,6 +20,7 @@ from logic.prices import (
     PriceSlot,
     Tariffs,
     advice,
+    best_delay,
     cheapest_window,
     consumption_price,
     injection_price,
@@ -51,6 +52,19 @@ def test_cheapest_window():
     # a window that started in the past is still offered while it runs
     start, _ = cheapest_window(slots, T0 + timedelta(hours=2, minutes=30), NO_ADDERS)
     assert start == T0 + timedelta(hours=2)
+
+
+def test_dishwasher_delay():
+    # expensive until 06:00, cheap 06:00-10:00, then expensive again
+    slots = _slots([0.40] * 6 + [0.10] * 4 + [0.40] * 14)
+    now = T0 + timedelta(minutes=20)
+    d = best_delay(slots, now, NO_ADDERS, 3.5)
+    assert d.start_h == 6  # start 06:20, done 09:50
+    assert d.end_h == 9  # done 09:20 (start 05:50): only 10 min still expensive
+    assert d.avg == pytest.approx(0.10)
+    assert d.avg_now == pytest.approx(0.40)
+    # unknown prices are never planned
+    assert best_delay(slots[:3], now, NO_ADDERS, 3.5) is None
 
 
 def test_advice():

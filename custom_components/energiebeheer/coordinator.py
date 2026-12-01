@@ -42,6 +42,7 @@ from .const import (
     CONF_WEATHER,
     CHARGER_KEEPALIVE,
     CHARGE_EFFICIENCY,
+    DISHWASHER_HOURS,
     DATA_FRANK_AUTH,
     DATA_FRANK_REFRESH,
     DATA_FRANK_SITE,
@@ -123,8 +124,10 @@ from .logic.plan import (
 )
 from .logic.prices import (
     PriceSlot,
+    Delay,
     Tariffs,
     advice,
+    best_delay,
     cheapest_window,
     consumption_price,
     injection_price,
@@ -222,6 +225,7 @@ class EnergyData:
     prices: list[dict[str, Any]] = field(default_factory=list)
     cheapest_start: datetime | None = None
     cheapest_avg: float | None = None
+    dishwasher: Delay | None = None
     advice: str | None = None
     charge: ChargeCommand | None = None
     pv_now_w: float | None = None
@@ -660,6 +664,7 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
             ],
             "cheapest_start": window[0] if window else None,
             "cheapest_avg": window[1] if window else None,
+            "dishwasher": best_delay(slots, now, tariffs, DISHWASHER_HOURS),
             "advice": advice(slots, now, tariffs, surplus_w),
         }
 

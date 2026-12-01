@@ -81,6 +81,57 @@ def cheapest_window(
     return best
 
 
+def average_price(slots: list[PriceSlot], start: datetime, end: datetime, t: Tariffs) -> float | None:
+    """Time-weighted consumption price over [start, end); None if a part has no price."""
+    covered = 0.0
+    cost = 0.0
+    for s in slots:
+        a, b = max(s.start, start), min(s.end, end)
+        if b > a:
+            seconds = (b - a).total_seconds()
+            covered += seconds
+            cost += consumption_price(s, t) * seconds
+    total = (end - start).total_seconds()
+    return cost / total if total > 0 and covered >= total - 1 else None
+
+
+@dataclass(frozen=True)
+class Delay:
+    start_h: int  # delay setting when it counts to the start
+    end_h: int  # delay setting when it counts to the end ("klaar over")
+    start: datetime
+    avg: float  # €/kWh over the programme
+    avg_now: float | None  # €/kWh when started right away
+
+
+def best_delay(
+    slots: list[PriceSlot], now: datetime, t: Tariffs, duration_h: float, max_h: int = 24
+) -> Delay | None:
+    """Cheapest whole-hour delay for an appliance, for both kinds of delay setting."""
+    duration = timedelta(hours=duration_h)
+    starts: list[tuple[float, datetime, int, int]] = []
+    for h in range(max_h + 1):
+        start = now + timedelta(hours=h)  # counts to the start
+        if (avg := average_price(slots, start, start + duration, t)) is not None:
+            starts.append((avg, start, h, -1))
+        end_start = now + timedelta(hours=h) - duration  # counts to the end
+        if end_start >= now and (avg := average_price(slots, end_start, end_start + duration, t)) is not None:
+            starts.append((avg, end_start, -1, h))
+    by_start = [x for x in starts if x[2] >= 0]
+    by_end = [x for x in starts if x[3] >= 0]
+    if not by_start or not by_end:
+        return None
+    best_s = min(by_start, key=lambda x: (x[0], x[2]))
+    best_e = min(by_end, key=lambda x: (x[0], x[3]))
+    return Delay(
+        start_h=best_s[2],
+        end_h=best_e[3],
+        start=best_s[1],
+        avg=best_s[0],
+        avg_now=average_price(slots, now, now + duration, t),
+    )
+
+
 def advice(
     slots: list[PriceSlot], now: datetime, t: Tariffs, surplus_w: float | None
 ) -> str | None:

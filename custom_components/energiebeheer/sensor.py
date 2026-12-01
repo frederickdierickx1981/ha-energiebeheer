@@ -16,6 +16,7 @@ from homeassistant.const import (
     UnitOfElectricCurrent,
     UnitOfEnergy,
     UnitOfPower,
+    UnitOfTime,
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -24,7 +25,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
 from . import EnergiebeheerConfigEntry
-from .const import NIKO_STATES, SOURCE_AMTRON, SOURCE_APS, SOURCE_SMA
+from .const import DISHWASHER_HOURS, NIKO_STATES, SOURCE_AMTRON, SOURCE_APS, SOURCE_SMA
 from .coordinator import EnergiebeheerCoordinator, EnergyData
 from .devices.amtron import STATES as AMTRON_STATES
 from .entity import device_info
@@ -289,6 +290,24 @@ SENSORS: tuple[EbSensorDescription, ...] = (
         "goedkoopste_2u_prijs",
         lambda d: d.cheapest_avg,
         available_fn=lambda d: d.cheapest_avg is not None,
+    ),
+    EbSensorDescription(
+        key="vaatwas_uitstel",
+        translation_key="vaatwas_uitstel",
+        native_unit_of_measurement=UnitOfTime.HOURS,
+        value_fn=lambda d: d.dishwasher.start_h if d.dishwasher else None,
+        available_fn=lambda d: d.dishwasher is not None,
+        attrs_fn=lambda d: (
+            {
+                "klaar_over_u": d.dishwasher.end_h,
+                "start": d.dishwasher.start.isoformat(),
+                "programmaduur_u": DISHWASHER_HOURS,
+                "gemiddelde_prijs": round(d.dishwasher.avg, 5),
+                "prijs_nu_starten": round(d.dishwasher.avg_now, 5) if d.dishwasher.avg_now is not None else None,
+            }
+            if d.dishwasher
+            else {}
+        ),
     ),
     EbSensorDescription(
         key="prijsadvies",
