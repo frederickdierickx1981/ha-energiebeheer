@@ -25,7 +25,6 @@ from . import EnergiebeheerConfigEntry
 from .const import DEFAULT_PEAK_LIMIT_KW, DEFAULT_PEAK_MARGIN_PCT
 from .coordinator import EnergiebeheerCoordinator
 from .entity import device_info
-from .logic.cars import CAR_OTHER
 from .logic.prices import Tariffs
 
 CT_KWH = "c€/kWh"
@@ -38,7 +37,6 @@ class EbNumberDescription(NumberEntityDescription):
     default: float
     setting: str  # attribute path on coordinator.settings, e.g. "tariffs.network"
     needs_charger: bool = False
-    needs_custom_car: bool = False
 
 
 def _config(
@@ -50,7 +48,6 @@ def _config(
     step: float,
     unit: str | None,
     needs_charger: bool = False,
-    needs_custom_car: bool = False,
 ) -> EbNumberDescription:
     return EbNumberDescription(
         key=key,
@@ -64,7 +61,6 @@ def _config(
         default=default,
         setting=setting,
         needs_charger=needs_charger,
-        needs_custom_car=needs_custom_car,
     )
 
 
@@ -133,7 +129,6 @@ NUMBERS = (
     _config("laad_net_aandeel", 0, "grid_share_pct", 0, 90, 5, PERCENTAGE, needs_charger=True),
     _config("laad_doel_km", 100, "target_km", 0, 600, 10, UnitOfLength.KILOMETERS, needs_charger=True),
     _config("laad_noodbuffer_km", 0, "buffer_km", 0, 300, 10, UnitOfLength.KILOMETERS, needs_charger=True),
-    _config("laad_verbruik", 20, "consumption", 10, 40, 0.5, "kWh/100 km", needs_charger=True, needs_custom_car=True),
     _config("niko_verlaging", 0.5, "niko_delta", 0.5, 3, 0.5, UnitOfTemperature.CELSIUS),
     _config("niko_min_temp", 18, "niko_min_temp", 10, 25, 0.5, UnitOfTemperature.CELSIUS),
     _config("niko_duur_aandeel", 25, "niko_top_pct", 5, 50, 5, PERCENTAGE),
@@ -178,15 +173,6 @@ class EbNumber(RestoreNumber):
         if (last := await self.async_get_last_number_data()) and last.native_value is not None:
             self._attr_native_value = last.native_value
         self._apply()
-        if self.entity_description.needs_custom_car:
-            self.coordinator.settings_listeners.append(self.async_write_ha_state)
-            self.async_on_remove(lambda: self.coordinator.settings_listeners.remove(self.async_write_ha_state))
-
-    @property
-    def available(self) -> bool:
-        if self.entity_description.needs_custom_car:
-            return self.coordinator.settings.car == CAR_OTHER
-        return True
 
     def _apply(self) -> None:
         *path, name = self.entity_description.setting.split(".")

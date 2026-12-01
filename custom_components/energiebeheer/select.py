@@ -13,7 +13,7 @@ from . import EnergiebeheerConfigEntry
 from .const import NIKO_MODES, NIKO_OFF
 from .coordinator import EnergiebeheerCoordinator
 from .entity import device_info
-from .logic.cars import CAR_OPTIONS, CAR_OTHER
+from .logic.cars import CAR_OPTIONS, DEFAULT_CAR
 from .logic.charge import MODE_FAST, MODE_PLAN, MODES
 from .logic.plan import PLAN_CHEAP, PLAN_MODES
 
@@ -36,7 +36,7 @@ SELECTS = (
         default=PLAN_CHEAP, needs_charger=True, needs_planning=True,
     ),
     EbSelectDescription(
-        key="laad_auto", translation_key="laad_auto", options=CAR_OPTIONS, setting="car", default=CAR_OTHER,
+        key="laad_auto", translation_key="laad_auto", options=CAR_OPTIONS, setting="car", default=DEFAULT_CAR,
         needs_charger=True,
     ),
     EbSelectDescription(

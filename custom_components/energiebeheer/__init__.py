@@ -29,7 +29,6 @@ SIMULATE_FIELDS = {
     "laadplanning": ("plan_mode", vol.In(PLAN_MODES)),
     "auto": ("car", vol.In(CAR_OPTIONS)),
     "laaddoel_km": ("target_km", vol.All(vol.Coerce(float), vol.Range(0, 1000))),
-    "verbruik": ("consumption", vol.All(vol.Coerce(float), vol.Range(5, 60))),
     "noodbuffer_km": ("buffer_km", vol.All(vol.Coerce(float), vol.Range(0, 1000))),
     "netaandeel": ("grid_share_pct", vol.All(vol.Coerce(float), vol.Range(0, 90))),
     "piekgrens": ("limit_kw", vol.All(vol.Coerce(float), vol.Range(1, 25))),

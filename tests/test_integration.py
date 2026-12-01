@@ -173,7 +173,7 @@ async def test_charger_control(hass: HomeAssistant) -> None:
     assert hass.states.get("sensor.laad_reden").state in ("gepland", "piekgrens")
     plan = hass.states.get("sensor.laadplan")
     assert plan.state != "unavailable"
-    assert plan.attributes["nodig_kwh"] == pytest.approx(22.22, abs=0.01)  # 100 km x 20 kWh/100 km / 0.9
+    assert plan.attributes["nodig_kwh"] == pytest.approx(21.33, abs=0.01)  # 100 km x Macan 19.2 kWh/100 km / 0.9
     assert plan.attributes["nodig_km"] == 100
     assert plan.attributes["kwartieren"]
     assert hass.states.get("time.vertrektijd").state == "07:00:00"
@@ -189,7 +189,7 @@ async def test_charger_control(hass: HomeAssistant) -> None:
         return_response=True,
     )
     assert sim["laadmodus"] == "planning"
-    assert sim["plan"]["nodig_kwh"] == pytest.approx(11.11, abs=0.01)
+    assert sim["plan"]["nodig_kwh"] == pytest.approx(10.67, abs=0.01)
     assert "Netaandeel 70 %" in sim["uitleg"]
     assert _value(hass, "number.laad_doel_km") == 100  # simulation changes nothing
 
@@ -199,13 +199,12 @@ async def test_charger_control(hass: HomeAssistant) -> None:
     assert sim["plan"]["nodig_kwh"] == pytest.approx(17.89, abs=0.01)  # 16.1 kWh/100 km / 0.9
     assert "Mini Cooper SE" in sim["uitleg"]
 
-    assert hass.states.get("number.laad_verbruik").state == "20"
+    assert hass.states.get("select.laad_auto").state == "macan"
     await hass.services.async_call(
-        "select", "select_option", {"entity_id": "select.laad_auto", "option": "macan_4"}, blocking=True
+        "select", "select_option", {"entity_id": "select.laad_auto", "option": "mini_se"}, blocking=True
     )
     await hass.async_block_till_done()
-    assert hass.states.get("number.laad_verbruik").state == "unavailable"
-    assert hass.states.get("sensor.laadplan").attributes["nodig_kwh"] == pytest.approx(22.44, abs=0.01)
+    assert hass.states.get("sensor.laadplan").attributes["nodig_kwh"] == pytest.approx(17.89, abs=0.01)
 
     await hass.services.async_call(
         "number", "set_value", {"entity_id": "number.laad_doel_km", "value": 0}, blocking=True

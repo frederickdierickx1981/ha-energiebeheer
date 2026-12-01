@@ -21,16 +21,8 @@ simuleer:
     auto:
       selector:
         select:
-          options: ["macan", "macan_4", "macan_turbo", "mini_se", "andere"]
+          options: ["macan", "mini_se"]
           translation_key: auto
-    verbruik:
-      selector:
-        number:
-          min: 5
-          max: 60
-          step: 0.5
-          unit_of_measurement: kWh/100 km
-          mode: box
     noodbuffer_km:
       selector:
         number:
