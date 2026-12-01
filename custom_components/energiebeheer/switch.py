@@ -1,4 +1,4 @@
-"""Switches: dynamische piek (PB-05) and Niko pre-heating on solar surplus."""
+"""Switches: dynamische piek (PB-05)."""
 
 from __future__ import annotations
 
@@ -29,13 +29,6 @@ SWITCHES = (
         translation_key="dynamische_piek",
         entity_category=EntityCategory.CONFIG,
         setting="dynamic",
-        default=False,
-    ),
-    EbSwitchDescription(
-        key="niko_voorverwarmen",
-        translation_key="niko_voorverwarmen",
-        entity_category=EntityCategory.CONFIG,
-        setting="niko_preheat",
         default=False,
     ),
 )

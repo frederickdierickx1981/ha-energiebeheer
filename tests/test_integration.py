@@ -361,25 +361,4 @@ async def test_niko_setback_and_restore(hass: HomeAssistant) -> None:
     assert [(c.data["entity_id"], c.data["temperature"]) for c in calls] == [("climate.keuken", 21.0)]
     assert hass.states.get("sensor.niko_verlaging_status").attributes["verlaagd"] == {}
 
-    # Pre-heating on solar surplus (the 10-minute start delay is skipped here).
-    _grid(hass, 0, 2500)
-    hass.states.async_set("climate.keuken", "off", {"preset_mode": "comfort", "temperature": 21})
-    entry.runtime_data._preheat.active = True
-    calls.clear()
-    await hass.services.async_call(
-        "switch", "turn_on", {"entity_id": "switch.niko_voorverwarmen"}, blocking=True
-    )
-    await hass.async_block_till_done()
-    assert hass.states.get("sensor.niko_verlaging_status").state == "voorverwarmen"
-    assert [(c.data["entity_id"], c.data["temperature"]) for c in calls] == [("climate.keuken", 21.5)]
-
-    hass.states.async_set("climate.keuken", "off", {"preset_mode": "comfort", "temperature": 21.5})
-    calls.clear()
-    await hass.services.async_call(
-        "switch", "turn_off", {"entity_id": "switch.niko_voorverwarmen"}, blocking=True
-    )
-    await hass.async_block_till_done()
-    assert [(c.data["entity_id"], c.data["temperature"]) for c in calls] == [("climate.keuken", 21.0)]
-    assert hass.states.get("sensor.niko_verlaging_status").state == "uit"
-
     assert await hass.config_entries.async_unload(entry.entry_id)

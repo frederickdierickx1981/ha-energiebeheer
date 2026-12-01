@@ -60,13 +60,10 @@ from .const import (
     DOMAIN,
     FORECAST_REFRESH,
     NIKO_AUTO,
-    NIKO_LOWER,
     NIKO_OFF,
     NIKO_PLATFORM,
-    NIKO_RAISE,
     NIKO_STATE_ACTIVE,
     NIKO_STATE_OFF,
-    NIKO_STATE_PREHEAT,
     NIKO_STATE_WAIT,
     PRICE_REFRESH,
     PRICE_RETRY,
@@ -103,7 +100,6 @@ from .logic.energy import RiemannCounter
 from .logic.cars import CARS, DEFAULT_CAR
 from .logic.explain import ExplainInput, Explanation, explain
 from .logic.house import HouseProfile
-from .logic.preheat import SolarPreheat, preheat_target
 from .logic.peak import (
     PeakTracker,
     allowed_charge_power_w,
@@ -169,10 +165,6 @@ class Settings:
     niko_threshold: float = 0.0  # €/kWh, 0 = only the percentile
     niko_min_minutes: float = 60.0
     niko_max_blocks: float = 2.0
-    niko_preheat: bool = False
-    niko_preheat_delta: float = 0.5
-    niko_preheat_max_temp: float = 22.0
-    niko_preheat_min_w: float = 1500.0
 
     @property
     def car_consumption(self) -> float:
@@ -317,7 +309,6 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
 
         self._niko_exclude: set[str] = set(cfg.get(CONF_NIKO_EXCLUDE) or [])
         self._niko: dict[str, dict[str, Any]] = {}
-        self._preheat = SolarPreheat()
 
         self.sma = (
             SmaInverter(
@@ -507,7 +498,7 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
             if self.amtron is not None
             else None
         )
-        niko_state, blocks = await self._niko_control(now, p_surplus, p_net)
+        niko_state, blocks = await self._niko_control(now)
         self._last_cycle = now
         last_q = self.peak.last_quarter
         return EnergyData(
@@ -553,12 +544,7 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
                 for b in blocks
             ],
             niko_lowered={
-                eid: {
-                    "origineel": e["orig"],
-                    "ingesteld": e["set"],
-                    "soort": e.get("kind", NIKO_LOWER),
-                    "handmatig": e["manual"],
-                }
+                eid: {"origineel": e["orig"], "verlaagd": e["set"], "handmatig": e["manual"]}
                 for eid, e in self._niko.items()
             },
             **price_data,
@@ -1058,43 +1044,30 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
             await self._set_temperature(entity_id, entry["orig"])
         _LOGGER.info("Niko: %s hersteld naar %.1f °C", entity_id, entry["orig"])
 
-    async def _niko_control(
-        self, now: datetime, p_surplus: float | None, p_net: float | None
-    ) -> tuple[str, list[Block]]:
+    async def _niko_control(self, now: datetime) -> tuple[str, list[Block]]:
         s = self.settings
         blocks = self._niko_blocks(now)
-        block = next((b for b in blocks if b.start <= now < b.end), None) if s.niko_mode == NIKO_AUTO else None
-        if s.niko_preheat and block is None:
-            preheat = self._preheat.step(now, p_surplus, p_net, s.niko_preheat_min_w)
-        else:
-            self._preheat.reset()
-            preheat = False
-        kind = NIKO_LOWER if block else NIKO_RAISE if preheat else None
-        if block:
-            state = NIKO_STATE_ACTIVE
-        elif preheat:
-            state = NIKO_STATE_PREHEAT
-        else:
-            state = NIKO_STATE_WAIT if s.niko_mode == NIKO_AUTO or s.niko_preheat else NIKO_STATE_OFF
-        if not self.controls_ready or (kind is None and not self._niko):
+        active = s.niko_mode == NIKO_AUTO and any(b.start <= now < b.end for b in blocks)
+        state = NIKO_STATE_OFF if s.niko_mode != NIKO_AUTO else NIKO_STATE_ACTIVE if active else NIKO_STATE_WAIT
+        if not self.controls_ready or (not active and not self._niko):
             return state, blocks
         changed = False
         try:
-            for entity_id, entry in list(self._niko.items()):
-                if entry.get("kind", NIKO_LOWER) != kind:
+            if active:
+                block = next(b for b in blocks if b.start <= now < b.end)
+                changed = await self._niko_lower(now, block)
+            else:
+                for entity_id, entry in list(self._niko.items()):
                     await self._niko_restore(entity_id, entry)
                     del self._niko[entity_id]
                     changed = True
-            if kind is not None:
-                until = f"tot {dt_util.as_local(block.end):%H:%M}" if block else "zolang de zon volstaat"
-                changed = await self._niko_apply(now, kind, until) or changed
         except HomeAssistantError as err:
             _LOGGER.warning("Niko-thermostaat niet aangestuurd: %s", err)
         if changed:
             self._store.async_delay_save(self._state_to_save, 5)
         return state, blocks
 
-    async def _niko_apply(self, now: datetime, kind: str, until: str) -> bool:
+    async def _niko_lower(self, now: datetime, block: Block) -> bool:
         s = self.settings
         changed = False
         for entity_id, overrule in self._niko_thermostats():
@@ -1111,7 +1084,7 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
                 if preset != "comfort" or (overrule_on and temp is not None and abs(float(temp) - entry["set"]) > 0.01):
                     entry["manual"] = True  # NK-05: the user took over
                     changed = True
-                    _LOGGER.info("Niko: %s handmatig aangepast", entity_id)
+                    _LOGGER.info("Niko: %s handmatig aangepast tijdens dure periode", entity_id)
                 elif overrule is not None and not overrule_on:
                     await self._set_temperature(entity_id, entry["set"])  # Niko overrule (240 min) expired
                     entry["at"] = now.timestamp()
@@ -1119,22 +1092,23 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
             # Only "day" (comfort) without a running overrule; Niko's hvac state is the heat demand, not on/off.
             if preset != "comfort" or temp is None or overrule_on:
                 continue
-            orig = float(temp)
-            if kind == NIKO_LOWER:
-                target = setback_target(orig, s.niko_delta, s.niko_min_temp)
-            else:
-                target = preheat_target(orig, s.niko_preheat_delta, s.niko_preheat_max_temp)
-            if abs(target - orig) < 0.01:
+            target = setback_target(float(temp), s.niko_delta, s.niko_min_temp)
+            if target >= float(temp) - 0.01:
                 continue
             await self._set_temperature(entity_id, target)
             self._niko[entity_id] = {
-                "orig": orig,
+                "orig": float(temp),
                 "set": target,
                 "manual": False,
                 "overrule": overrule,
                 "at": now.timestamp(),
-                "kind": kind,
             }
             changed = True
-            _LOGGER.info("Niko: %s %.1f -> %.1f °C %s", entity_id, orig, target, until)
+            _LOGGER.info(
+                "Niko: %s %.1f -> %.1f °C tot %s",
+                entity_id,
+                float(temp),
+                target,
+                dt_util.as_local(block.end).strftime("%H:%M"),
+            )
         return changed
