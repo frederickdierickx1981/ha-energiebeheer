@@ -48,7 +48,9 @@ def test_explain_plan():
 
 def test_explain_not_connected_and_target_reached():
     plan = plan_charge(PLAN_CHEAP, _quarters(), NOW, DEPARTURE, 0, 4750, 1380, 11040)
-    assert explain(_input(plan=plan, target_km=0)).summary == "Laaddoel bereikt (0 km)."
+    e = explain(_input(plan=plan, target_km=0))
+    assert e.summary == "Laaddoel bereikt (0 km)."
+    assert "enkel nog met zonne-overschot (zonder netaanvulling)" in e.text
     e = explain(_input(mode="snel", connected=False))
     assert e.summary.startswith("Geen auto aangesloten. Bij aansluiten: snel")
 

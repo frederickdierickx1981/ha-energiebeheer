@@ -190,8 +190,8 @@ def _explain_plan(i: ExplainInput, budget_w: float, limit_text: str) -> Explanat
     lines = [goal]
     if need_kwh <= 0:
         lines.append(
-            "Hij laadt niet meer, ook niet op zon: overschot gaat naar het net. "
-            "Verhoog het laaddoel om zon toch in de auto te steken."
+            "Extra laden gebeurt enkel nog met zonne-overschot (zonder netaanvulling), "
+            f"vanaf ongeveer {VOLTAGE * i.min_a:.0f} W overschot gedurende 1 minuut."
         )
         return Explanation(f"Laaddoel bereikt ({i.target_km:.0f} km).", lines)
 

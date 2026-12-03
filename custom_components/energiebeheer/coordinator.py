@@ -83,12 +83,10 @@ from .devices.sma import SmaInverter, SmaReading
 from .frank import FrankAuthError, FrankClient, FrankError, FrankTokens
 from .logic.charge import (
     MODE_FAST,
-    MODE_OFF,
     MODE_PLAN,
     MODE_PV,
     REASON_BUFFER,
     REASON_FAST,
-    REASON_OFF,
     REASON_PLANNED,
     REASON_TARGET,
     REASON_WAIT_SUN,
@@ -493,8 +491,8 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
         session = self._session(amtron)
         connected = amtron is not None and amtron.state in (STATE_CONNECTED, STATE_CHARGING)
         plan = self._plan(now, limit_kw, connected, session)
-        mode, reasons = self._charge_mode(now, connected, session, plan)
-        charge = await self._control(now, amtron, p_net, p_surplus, allowed, mode, reasons)
+        mode, reasons, grid_share = self._charge_mode(now, connected, session, plan)
+        charge = await self._control(now, amtron, p_net, p_surplus, allowed, mode, reasons, grid_share)
         explanation = (
             self._explain(
                 now, self.settings, limit_kw, connected, session, plan, price_data.get("price_now"),
@@ -843,26 +841,28 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
 
     def _charge_mode(
         self, now: datetime, connected: bool, session: float | None, plan: ChargePlan | None
-    ) -> tuple[str, dict[str, str]]:
-        """Resolve laadmodus "planning" to zon/snel per quarter; returns the mode and reason renames."""
+    ) -> tuple[str, dict[str, str], float]:
+        """Resolve laadmodus "planning" to zon/snel per quarter; returns the mode, reason renames and grid share."""
         s = self.settings
+        share = s.grid_share_pct / 100
         if s.mode != MODE_PLAN:
             self._plan_lock = None
-            return s.mode, {}
+            return s.mode, {}, share
         if plan is None or not connected:
             self._plan_lock = None
-            return MODE_PV, {}  # FS-02: without prices only sun charging
+            return MODE_PV, {}, share  # FS-02: without prices only sun charging
         if (session or 0.0) < s.buffer_kwh:
-            return MODE_FAST, {REASON_FAST: REASON_BUFFER}  # LP-02
+            return MODE_FAST, {REASON_FAST: REASON_BUFFER}, share  # LP-02
         if plan.need_wh <= 0:
-            return MODE_OFF, {REASON_OFF: REASON_TARGET}
+            self._plan_lock = None
+            return MODE_PV, {REASON_WAIT_SUN: REASON_TARGET}, 0.0  # extra only from real surplus
         current = quarter_start(now)
         if self._plan_lock == current or plan.in_grid_quarter(now):
             self._plan_lock = current  # a started quarter is finished, even if the plan shifts
-            return MODE_FAST, {REASON_FAST: REASON_PLANNED}
+            return MODE_FAST, {REASON_FAST: REASON_PLANNED}, share
         self._plan_lock = None
         wait = REASON_WAIT_TARIFF if plan.next_grid(now) is not None else REASON_WAIT_SUN
-        return MODE_PV, {REASON_WAIT_SUN: wait}
+        return MODE_PV, {REASON_WAIT_SUN: wait}, share
 
     def _explain(
         self,
@@ -943,6 +943,7 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
         allowed: float | None,
         mode: str,
         reasons: dict[str, str],
+        grid_share: float,
     ) -> ChargeCommand | None:
         if self.amtron is None or amtron is None:
             return None
@@ -957,7 +958,7 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
                 allowed_w=allowed or 0.0,
                 min_a=int(s.min_a),
                 max_a=int(max(s.min_a, s.max_a)),
-                grid_share=s.grid_share_pct / 100,
+                grid_share=grid_share,
             ),
         )
         if cmd.reason in reasons:

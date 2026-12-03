@@ -11,6 +11,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.util import dt as dt_util
 
 from custom_components.energiebeheer.const import (
     CONF_AMTRON_HOST,
@@ -27,6 +28,7 @@ from custom_components.energiebeheer.const import (
 )
 from custom_components.energiebeheer.devices.apsystems import ApsReading
 from custom_components.energiebeheer.frank import FrankTokens
+from custom_components.energiebeheer.logic.plan import ChargePlan
 from custom_components.energiebeheer.logic.prices import PriceSlot
 
 IMP = "sensor.niko_afname"
@@ -42,7 +44,6 @@ def auto_enable_custom_integrations(enable_custom_integrations):
 @pytest.fixture(autouse=True)
 def public_prices():
     """No network in tests: one flat public price for the whole day."""
-    from homeassistant.util import dt as dt_util
 
     async def fake(self, day):
         start = dt_util.start_of_local_day(day)
@@ -212,6 +213,19 @@ async def test_charger_control(hass: HomeAssistant) -> None:
     await hass.async_block_till_done()
     assert hass.states.get("sensor.laad_reden").state == "doel_bereikt"
     assert hass.states.get("sensor.laad_uitleg").state == "Laaddoel bereikt (0 km)."
+
+    # Target reached: sun only, without grid top-up whatever the grid share setting.
+    await hass.services.async_call(
+        "number", "set_value", {"entity_id": "number.laad_net_aandeel", "value": 70}, blocking=True
+    )
+    coordinator = entry.runtime_data
+    now = dt_util.utcnow()
+    assert coordinator._charge_mode(now, True, 20.0, ChargePlan(departure=now, need_wh=0)) == (
+        "zon",
+        {"wacht_op_zon": "doel_bereikt"},
+        0.0,
+    )
+    assert coordinator._charge_mode(now, True, 0.0, ChargePlan(departure=now, need_wh=1000))[2] == 0.7
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     server.close()
