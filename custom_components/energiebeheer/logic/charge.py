@@ -160,6 +160,10 @@ class ChargeController:
             return ChargeCommand(0, self.phases, 0.0, REASON_PEAK if inp.allowed_w < p_min_1 else reason)
 
         forced_down = inp.allowed_w < p_min_3
+        if self.last is None or self.last.current_a == 0:
+            # starting: the switch delays only apply while charging, else 3 phases start at 4.1 kW
+            self.phases = 3 if power >= p_min_3 else 1
+            self._up_since = self._down_since = None
         phases = self._choose_phases(now, power, p_min_3, forced_down)
         if phases == 3 and power < p_min_3:
             power = p_min_3  # waiting for the down-switch delay, never below the 3-phase minimum

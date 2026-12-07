@@ -126,11 +126,21 @@ def test_pv_start_delay_and_stop_delay():
 
 
 def test_phase_up_switch_waits():
-    c = ChargeController(phases=1)
-    cmd = c.step(T0, _inp(mode=MODE_FAST))
+    c = ChargeController()
+    cmd = c.step(T0, _inp(mode=MODE_FAST, allowed_w=3000))
+    assert (cmd.phases, cmd.current_a) == (1, 13)
+    cmd = c.step(T0 + timedelta(seconds=1), _inp(mode=MODE_FAST))
     assert cmd.phases == 1 and cmd.current_a == 16
-    cmd = c.step(T0 + timedelta(seconds=61), _inp(mode=MODE_FAST))
+    cmd = c.step(T0 + timedelta(seconds=62), _inp(mode=MODE_FAST))
     assert (cmd.phases, cmd.current_a) == (3, 16)
+
+
+def test_pv_start_uses_one_phase_from_default():
+    # default controller is on 3 phases; a small solar start must not run at the 3-phase minimum (4.1 kW)
+    c = ChargeController()
+    c.step(T0, _inp(mode=MODE_PV, surplus_w=700, grid_share=0.5))
+    cmd = c.step(T0 + timedelta(seconds=61), _inp(mode=MODE_PV, surplus_w=700, grid_share=0.5))
+    assert (cmd.current_a, cmd.phases) == (6, 1)
 
 
 def test_pv_grid_share_only_tops_up_to_minimum():
