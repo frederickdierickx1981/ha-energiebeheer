@@ -56,6 +56,7 @@ CHARGER_KEEPALIVE = 30  # s, rewrite the current limit even if unchanged
 CHARGE_EFFICIENCY = 0.9  # AC charging: ~10 % more from the grid than the car's consumption shows
 DISHWASHER_HOURS = 4.0  # Siemens Eco 50 °C
 DISHWASHER_PRICED_HOURS = 3.0  # heating happens here; drying uses hardly any power
+WASHER_HOURS = 2.0  # timer counts down to the end of the programme
 
 NIKO_OFF = "off"
 NIKO_AUTO = "auto"

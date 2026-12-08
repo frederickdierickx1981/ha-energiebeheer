@@ -127,6 +127,7 @@
       "goedkoopste_2u_start": { "name": "Goedkoopste 2 uur" },
       "goedkoopste_2u_prijs": { "name": "Prijs goedkoopste 2 uur" },
       "vaatwas_uitstel": { "name": "Vaatwas uitstel" },
+      "was_klaar_over": { "name": "Wasmachine klaar over" },
       "prijsadvies": {
         "name": "Prijsadvies",
         "state": {

@@ -44,6 +44,7 @@ from .const import (
     CHARGE_EFFICIENCY,
     DISHWASHER_HOURS,
     DISHWASHER_PRICED_HOURS,
+    WASHER_HOURS,
     DATA_FRANK_AUTH,
     DATA_FRANK_REFRESH,
     DATA_FRANK_SITE,
@@ -225,6 +226,7 @@ class EnergyData:
     cheapest_start: datetime | None = None
     cheapest_avg: float | None = None
     dishwasher: Delay | None = None
+    washer: Delay | None = None
     advice: str | None = None
     charge: ChargeCommand | None = None
     pv_now_w: float | None = None
@@ -664,6 +666,7 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
             "cheapest_start": window[0] if window else None,
             "cheapest_avg": window[1] if window else None,
             "dishwasher": best_delay(slots, now, tariffs, DISHWASHER_HOURS, DISHWASHER_PRICED_HOURS),
+            "washer": best_delay(slots, now, tariffs, WASHER_HOURS),
             "advice": advice(slots, now, tariffs, surplus_w),
         }
 

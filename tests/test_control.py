@@ -78,6 +78,15 @@ def test_dishwasher_delay():
     assert best_delay(slots[:3], now, NO_ADDERS, 3.5) is None
 
 
+def test_washer_ready_in():
+    # 2 h programme, timer counts to the end: cheap 06:00-10:00 -> ready 08:20 when set at 00:20
+    slots = _slots([0.40] * 6 + [0.10] * 4 + [0.40] * 14)
+    d = best_delay(slots, T0 + timedelta(minutes=20), NO_ADDERS, 2)
+    assert d.start == T0 + timedelta(hours=6)
+    assert d.end_h == 8
+    assert d.avg == pytest.approx(0.10)
+
+
 def test_advice():
     slots = _slots([0.30, 0.20, 0.10, 0.12, 0.40, 0.05, 0.25, 0.35])
     assert advice(slots, T0 + timedelta(hours=2, minutes=5), NO_ADDERS, 0) == ADVICE_GOOD

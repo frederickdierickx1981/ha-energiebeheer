@@ -127,6 +127,7 @@
       "goedkoopste_2u_start": { "name": "Cheapest 2 hours" },
       "goedkoopste_2u_prijs": { "name": "Cheapest 2 hours price" },
       "vaatwas_uitstel": { "name": "Dishwasher delay" },
+      "was_klaar_over": { "name": "Washing machine ready in" },
       "prijsadvies": {
         "name": "Price advice",
         "state": {

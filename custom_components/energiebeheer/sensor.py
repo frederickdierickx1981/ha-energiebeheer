@@ -25,7 +25,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
 from . import EnergiebeheerConfigEntry
-from .const import DISHWASHER_HOURS, NIKO_STATES, SOURCE_AMTRON, SOURCE_APS, SOURCE_SMA
+from .const import DISHWASHER_HOURS, NIKO_STATES, SOURCE_AMTRON, SOURCE_APS, SOURCE_SMA, WASHER_HOURS
 from .coordinator import EnergiebeheerCoordinator, EnergyData
 from .devices.amtron import STATES as AMTRON_STATES
 from .entity import device_info
@@ -306,6 +306,23 @@ SENSORS: tuple[EbSensorDescription, ...] = (
                 "prijs_nu_starten": round(d.dishwasher.avg_now, 5) if d.dishwasher.avg_now is not None else None,
             }
             if d.dishwasher
+            else {}
+        ),
+    ),
+    EbSensorDescription(
+        key="was_klaar_over",
+        translation_key="was_klaar_over",
+        native_unit_of_measurement=UnitOfTime.HOURS,
+        value_fn=lambda d: d.washer.end_h if d.washer else None,
+        available_fn=lambda d: d.washer is not None,
+        attrs_fn=lambda d: (
+            {
+                "start": d.washer.start.isoformat(),
+                "programmaduur_u": WASHER_HOURS,
+                "gemiddelde_prijs": round(d.washer.avg, 5),
+                "prijs_nu_starten": round(d.washer.avg_now, 5) if d.washer.avg_now is not None else None,
+            }
+            if d.washer
             else {}
         ),
     ),
