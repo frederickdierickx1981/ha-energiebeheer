@@ -101,6 +101,16 @@ def test_restore_after_long_downtime_closes_quarters():
     assert restored.quarter_start == T0 + timedelta(hours=1)
 
 
+def test_raise_to_takes_only_a_higher_peak():
+    tracker = PeakTracker(BRUSSELS)
+    feed(tracker, T0, 15 * 60, 4000)
+    assert not tracker.raise_to(3.5)
+    assert tracker.month_peak_at == T0
+    assert tracker.raise_to(5.594)
+    assert tracker.month_peak_kw == 5.594
+    assert tracker.month_peak_at is None
+
+
 def test_projected_and_average():
     tracker = PeakTracker(BRUSSELS)
     now = T0 + timedelta(minutes=5)

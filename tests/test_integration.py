@@ -76,7 +76,7 @@ def _value(hass: HomeAssistant, entity_id: str) -> float:
     return float(state.state)
 
 
-async def test_grid_only(hass: HomeAssistant) -> None:
+async def test_grid_only(hass: HomeAssistant, hass_storage) -> None:
     _grid(hass, 1500, 0)
     hass.states.async_set(PEAK, "6966", {"unit_of_measurement": "W"})
     entry = await _setup(hass)
@@ -87,6 +87,11 @@ async def test_grid_only(hass: HomeAssistant) -> None:
     assert _value(hass, "sensor.piekgrens_actief") == 5.0
     assert 0 < _value(hass, "sensor.toegelaten_laadvermogen")
     assert hass.states.get("sensor.maandpiek").attributes["niko_maandpiek_kw"] == pytest.approx(6.966)
+    assert _value(hass, "sensor.maandpiek") == pytest.approx(6.966)  # Niko's higher peak is taken over
+    # Saved while running, not only at a clean stop: a power cut must not lose the monthly peak.
+    await hass.async_block_till_done()
+    stored = hass_storage[f"{DOMAIN}.{entry.entry_id}"]["data"]
+    assert stored["peak"]["month_peak_kw"] == pytest.approx(6.966)
     assert hass.states.get("sensor.pv_sma_vermogen") is None  # not configured
 
     await hass.services.async_call(

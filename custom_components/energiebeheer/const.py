@@ -55,6 +55,7 @@ FORECAST_REFRESH = 1800  # s
 CHARGER_KEEPALIVE = 30  # s, rewrite the current limit even if unchanged
 # Charger current when the connection to energiebeheer is lost (FS-08). Even 6 A on 3 phases is 4.1 kW.
 CHARGER_SAFE_CURRENT = 0  # A
+SAVE_INTERVAL = 60  # s, state (monthly peak!) must survive a power cut, not only a clean stop
 CHARGE_EFFICIENCY = 0.9  # AC charging: ~10 % more from the grid than the car's consumption shows
 DISHWASHER_HOURS = 4.0  # Siemens Eco 50 °C
 DISHWASHER_PRICED_HOURS = 3.0  # heating happens here; drying uses hardly any power

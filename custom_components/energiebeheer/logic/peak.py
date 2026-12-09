@@ -175,6 +175,14 @@ class PeakTracker:
         self._last_t = None
         self._last_p = None
 
+    def raise_to(self, peak_kw: float) -> bool:
+        """Take over a higher monthly peak measured elsewhere (Niko meter); the moment is unknown."""
+        if peak_kw <= self.month_peak_kw:
+            return False
+        self.month_peak_kw = peak_kw
+        self.month_peak_at = None
+        return True
+
 
 def effective_limit_kw(setting_kw: float, month_peak_kw: float, dynamic: bool) -> float:
     """P_grens: the setting, or the monthly peak if 'Dynamische piek' is on and higher."""

@@ -42,6 +42,7 @@ from .const import (
     CONF_WEATHER,
     CHARGER_KEEPALIVE,
     CHARGER_SAFE_CURRENT,
+    SAVE_INTERVAL,
     CHARGE_EFFICIENCY,
     DISHWASHER_HOURS,
     DISHWASHER_PRICED_HOURS,
@@ -274,6 +275,7 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
         self.export_counter = RiemannCounter()
         self.device_energy_kwh: dict[str, float] = {}
         self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
+        self._saved_at: datetime | None = None
         self._unsub_grid: Any = None
         self._reachable: dict[str, bool] = {}
 
@@ -417,7 +419,7 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
                 result.avg_kw,
                 result.coverage * 100,
             )
-            self._store.async_delay_save(self._state_to_save, 30)
+            self._save_now()
         self.import_counter.update(now, p_import)
         self.export_counter.update(now, p_export)
 
@@ -445,6 +447,19 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
             self.device_energy_kwh[f"{source}_{i}"] = panel
         return reading
 
+    @callback
+    def _save_now(self) -> None:
+        # async_delay_save would keep postponing while it is called every cycle, so write right away.
+        self._saved_at = dt_util.utcnow()
+        self.hass.async_create_task(self._store.async_save(self._state_to_save()))
+
+    def _niko_month_peak_kw(self, now: datetime) -> float | None:
+        """Niko's monthly peak, only once Niko has set it this month (no carry-over at the month change)."""
+        if (kw := self._niko_peak_kw()) is None or (state := self.hass.states.get(self._niko_peak)) is None:
+            return None
+        month = dt_util.as_local(now).strftime("%Y-%m")
+        return kw if dt_util.as_local(state.last_changed).strftime("%Y-%m") == month else None
+
     def _niko_peak_kw(self) -> float | None:
         if not self._niko_peak or (state := self.hass.states.get(self._niko_peak)) is None:
             return None
@@ -464,6 +479,9 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
         now = dt_util.utcnow()
         p_import, p_export, p_net = self._read_grid(now)
         self._integrate(now, p_import, p_export, p_net)
+        if (niko_kw := self._niko_month_peak_kw(now)) is not None and self.peak.raise_to(niko_kw):
+            _LOGGER.info("Maandpiek overgenomen van Niko: %.3f kW", niko_kw)
+            self._save_now()
 
         # Unreachable inverters count as 0 W (EZ1 switches off at night); the sensors show them unavailable.
         pv_sources = [r.power_w for r in (sma, aps) if r is not None]
@@ -485,7 +503,8 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
             fuse = fuse_charge_current_a(p_net, p_charge, self._fuse_a)  # F6
             allowed = charge_power_cap_w(peak_room, fuse)
 
-        self._store.async_delay_save(self._state_to_save, 60)
+        if self._saved_at is None or (now - self._saved_at).total_seconds() >= SAVE_INTERVAL:
+            self._save_now()
         self._maybe_fetch_prices(now)
         self._maybe_fetch_forecast(now)
         self.house.update(now, p_house)
