@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from ..modbus import ModbusExceptionResponse, ModbusTcpClient, u16, u32
 
 REG_CP_STATE = 122  # control pilot state: 1=A, 2=B, 3/4=C, 5=E, 6=F
+REG_SAFE_CURRENT = 131  # A, used when the Modbus master stops communicating
 REG_CURRENTS = 212  # 3 x U32, mA
 REG_TOTAL_ENERGY = 218  # U32, Wh
 REG_ACTIVE_POWER = 220  # U32, W
@@ -44,6 +45,7 @@ class AmtronReading:
     currents_a: tuple[float | None, float | None, float | None]
     current_limit_a: int | None
     phases_setting: int | None
+    safe_current_a: int | None = None
 
     @property
     def active_phases(self) -> int:
@@ -57,6 +59,9 @@ class AmtronCharger:
     async def set_current(self, current_a: int) -> None:
         """0 A pauses charging; otherwise 6-16 A."""
         await self.client.write_registers(REG_HEMS_CURRENT_LIMIT, [int(current_a)])
+
+    async def set_safe_current(self, current_a: int) -> None:
+        await self.client.write_registers(REG_SAFE_CURRENT, [int(current_a)])
 
     async def set_phases(self, phases: int) -> None:
         await self.client.write_registers(
@@ -78,6 +83,10 @@ class AmtronCharger:
             phases: int | None = 1 if power_limit <= POWER_LIMIT_1P else 3
         except ModbusExceptionResponse:
             phases = None
+        try:
+            safe_current: int | None = u16(await self.client.read_holding(REG_SAFE_CURRENT, 1))
+        except ModbusExceptionResponse:
+            safe_current = None
         return AmtronReading(
             state=state,
             power_w=float(power or 0),
@@ -85,4 +94,5 @@ class AmtronCharger:
             currents_a=currents,  # type: ignore[arg-type]
             current_limit_a=limit,
             phases_setting=phases,
+            safe_current_a=safe_current,
         )

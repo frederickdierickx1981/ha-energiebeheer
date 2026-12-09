@@ -119,7 +119,7 @@ async def test_grid_only(hass: HomeAssistant) -> None:
 @pytest.mark.usefixtures("socket_enabled")
 async def test_charger_control(hass: HomeAssistant) -> None:
     writes: list[tuple[int, list[int]]] = []
-    registers = {122: [2], 1000: [16], 1002: [0xFFFF]}
+    registers = {122: [2], 131: [6], 1000: [16], 1002: [0xFFFF]}
 
     async def handle(reader, writer):
         while True:
@@ -155,6 +155,7 @@ async def test_charger_control(hass: HomeAssistant) -> None:
     await hass.async_block_till_done()
     assert any(addr == 1002 and v[0] in (3725, 0xFFFF) for addr, v in writes)  # phases depend on the peak room
     assert any(addr == 1000 and 6 <= v[0] <= 16 for addr, v in writes)
+    assert (131, [0]) in writes  # FS-08: stop charging when the connection is lost
 
     writes.clear()
     await hass.services.async_call(

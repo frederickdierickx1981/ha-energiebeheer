@@ -41,6 +41,7 @@ from .const import (
     CONF_STALE_TIMEOUT,
     CONF_WEATHER,
     CHARGER_KEEPALIVE,
+    CHARGER_SAFE_CURRENT,
     CHARGE_EFFICIENCY,
     DISHWASHER_HOURS,
     DISHWASHER_PRICED_HOURS,
@@ -983,6 +984,13 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
         if not self.controls_ready:
             return cmd
         try:
+            if amtron.safe_current_a is not None and amtron.safe_current_a != CHARGER_SAFE_CURRENT:
+                _LOGGER.info(
+                    "Laadpaal: veilige stroom bij verbindingsverlies %s A -> %s A",
+                    amtron.safe_current_a,
+                    CHARGER_SAFE_CURRENT,
+                )
+                await self.amtron.set_safe_current(CHARGER_SAFE_CURRENT)
             if cmd.current_a > 0 and cmd.phases != self._written_phases:
                 await self.amtron.set_phases(cmd.phases)
                 self._written_phases = cmd.phases
