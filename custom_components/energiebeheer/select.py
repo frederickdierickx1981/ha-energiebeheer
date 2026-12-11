@@ -10,12 +10,13 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import ExtraStoredData, RestoredExtraData, RestoreEntity
 
 from . import EnergiebeheerConfigEntry
-from .const import NIKO_MODES, NIKO_OFF, SOURCE_VAILLANT, SWW_ADAPTIVE, SWW_STRATEGIES
+from .const import NIKO_MODES, NIKO_OFF, SOURCE_VAILLANT
 from .coordinator import EnergiebeheerCoordinator
 from .entity import device_info
 from .logic.cars import CAR_OPTIONS, DEFAULT_CAR
 from .logic.charge import MODE_FAST, MODE_PLAN, MODES
 from .logic.plan import PLAN_CHEAP, PLAN_MODES
+from .logic.sww import SWW_ADAPTIVE, SWW_STRATEGIES
 
 
 @dataclass(frozen=True, kw_only=True)

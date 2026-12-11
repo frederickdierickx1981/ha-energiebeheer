@@ -82,7 +82,6 @@ from .const import (
     SOURCE_APS,
     SOURCE_SMA,
     STORAGE_VERSION,
-    SWW_ADAPTIVE,
     WEATHER_PLATFORM,
 )
 from .eebus_link import EebusLink
@@ -142,6 +141,7 @@ from .logic.prices import (
     slot_at,
 )
 from .logic.solar import Calibration, PvArray, forecast_quarters
+from .logic.sww import KIND_MANUAL, SWW_ADAPTIVE, SwwInput, SwwPlan, SwwState, plan_sww
 from .modbus import ModbusError, ModbusTcpClient
 
 _LOGGER = logging.getLogger(__name__)
@@ -257,6 +257,7 @@ class EnergyData:
     niko_state: str = NIKO_STATE_OFF
     niko_blocks: list[dict[str, Any]] = field(default_factory=list)
     niko_lowered: dict[str, dict[str, Any]] = field(default_factory=dict)
+    sww: SwwPlan | None = None
 
 
 class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
@@ -328,6 +329,7 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
 
         self._niko_exclude: set[str] = set(cfg.get(CONF_NIKO_EXCLUDE) or [])
         self._niko: dict[str, dict[str, Any]] = {}
+        self.sww_state = SwwState()
 
         self.sma = (
             SmaInverter(
@@ -379,6 +381,7 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
             self.calibration.restore(stored.get("pv_calibration") or {})
             self._session_base_kwh = stored.get("session_base_kwh")
             self._niko = dict(stored.get("niko") or {})
+            self.sww_state.restore(stored.get("sww") or {})
         self._unsub_grid = async_track_state_change_event(
             self.hass, [self._grid_import, self._grid_export], self._handle_grid_event
         )
@@ -411,6 +414,7 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
             "pv_calibration": self.calibration.history,
             "session_base_kwh": self._session_base_kwh,
             "niko": self._niko,
+            "sww": self.sww_state.to_dict(),
         }
 
     def _power_w(self, entity_id: str, now: datetime) -> float | None:
@@ -550,6 +554,7 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
             else None
         )
         niko_state, blocks = await self._niko_control(now)
+        sww = await self._sww_control(now, p_surplus)
         self._last_cycle = now
         last_q = self.peak.last_quarter
         return EnergyData(
@@ -598,6 +603,7 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
                 eid: {"origineel": e["orig"], "verlaagd": e["set"], "handmatig": e["manual"]}
                 for eid, e in self._niko.items()
             },
+            sww=sww,
             **price_data,
             **pv_data,
         )
@@ -1050,6 +1056,63 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
         return cmd
 
     # --- Niko setback during expensive blocks (5.9, F15) ---
+
+    # --- warm water (5.8) ---
+
+    async def async_sww_charge(self, target: float, kind: str = KIND_MANUAL) -> None:
+        """Start a DHW charge to target (raises HomeAssistantError when the gateway refuses)."""
+        assert self.eebus is not None
+        await self.eebus.async_dhw_charge(target)
+        self.sww_state.started(kind, target, dt_util.utcnow(), dt_util.get_default_time_zone())
+        self._save_now()
+
+    async def _sww_control(self, now: datetime, p_surplus: float | None) -> SwwPlan | None:
+        link = self.eebus
+        if link is None or link.client is None or link.client.conn is None or not self.controls_ready:
+            return None
+        remote = link.client.remote
+        status = (remote.dhw_overrun() or {}).get("status")
+        charging = status in ("active", "running")
+        s = self.settings
+        if not charging and self.sww_state.current_kind is not None and self.sww_state.last_start is not None:
+            if now - self.sww_state.last_start > timedelta(minutes=2):
+                await self._sww_restore_setpoint(s.sww_default_temp)
+        plan = plan_sww(
+            SwwInput(
+                now=now,
+                tz=dt_util.get_default_time_zone(),
+                strategy=s.sww_strategy,
+                temp=remote.measurement("DHWCircuit", ("dhwTemperature",), "temperature")[0],
+                charging=charging,
+                default_temp=s.sww_default_temp,
+                solar_temp=s.sww_solar_temp,
+                min_temp=s.sww_min_temp,
+                threshold_w=s.sww_solar_threshold_kw * 1000,
+                surplus_w=p_surplus,
+                quarters=self._quarters(now),
+            ),
+            self.sww_state,
+        )
+        if plan.start_kind and plan.start_target is not None:
+            try:
+                await self.async_sww_charge(plan.start_target, plan.start_kind)
+                _LOGGER.info("Warm water: %s-lading gestart naar %s °C", plan.start_kind, plan.start_target)
+            except HomeAssistantError as err:
+                _LOGGER.warning("Warm water: %s-lading niet gestart: %s", plan.start_kind, err)
+                self.sww_state.last_start = now  # retry after the cooldown
+        return plan
+
+    async def _sww_restore_setpoint(self, default: float) -> None:
+        """SW-02: after a charge the Vaillant's DHW setpoint goes back to the default temperature."""
+        assert self.eebus is not None and self.eebus.client is not None
+        self.sww_state.current_kind = self.sww_state.current_target = None
+        self._save_now()
+        if (self.eebus.client.remote.dhw_setpoint() or {}).get("value") == default:
+            return
+        try:
+            await self.eebus.client.set_dhw_setpoint(default)
+        except Exception as err:  # noqa: BLE001 - next charge sets it again
+            _LOGGER.warning("Warm water: doeltemperatuur niet teruggezet: %s", err)
 
     def _niko_blocks(self, now: datetime) -> list[Block]:
         s = self.settings

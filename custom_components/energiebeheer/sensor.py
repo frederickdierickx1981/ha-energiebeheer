@@ -66,6 +66,20 @@ class EbSensorDescription(SensorEntityDescription):
     source: str | None = None
 
 
+def _sww_attrs(d: EnergyData) -> dict[str, Any]:
+    p = d.sww
+    if p is None:
+        return {}
+    return {
+        "samenvatting": p.summary,
+        "tekst": p.text,
+        "doel": p.next_target,
+        "nacht_overgeslagen": p.night_skipped,
+        "zon_morgen_kwh": round(p.solar_tomorrow_kwh, 1) if p.solar_tomorrow_kwh is not None else None,
+        "legionella_nodig": p.legionella_due,
+    }
+
+
 def _iso(value: Any) -> str | None:
     return value.isoformat() if value is not None else None
 
@@ -400,6 +414,16 @@ SENSORS: tuple[EbSensorDescription, ...] = (
         source=SOURCE_AMTRON,
     ),
     EbSensorDescription(
+        key="sww_planning",
+        translation_key="sww_planning",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value_fn=lambda d: d.sww.next_start if d.sww else None,
+        available_fn=lambda d: d.sww is not None,
+        attrs_fn=lambda d: _sww_attrs(d),
+        device=SOURCE_VAILLANT,
+        source=SOURCE_VAILLANT,
+    ),
+    EbSensorDescription(
         key="pv_prognose_nu",
         translation_key="pv_prognose_nu",
         native_unit_of_measurement=UnitOfPower.WATT,
@@ -450,6 +474,7 @@ async def async_setup_entry(
         SOURCE_SMA: coordinator.sma is not None,
         SOURCE_APS: coordinator.aps is not None,
         SOURCE_AMTRON: coordinator.amtron is not None,
+        SOURCE_VAILLANT: coordinator.eebus is not None,
     }
     async_add_entities(
         EbSensor(coordinator, entry, desc)

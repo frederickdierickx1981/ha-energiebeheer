@@ -68,12 +68,6 @@ WASHER_HOURS = 2.0  # timer counts down to the end of the programme
 NIKO_OFF = "off"
 NIKO_AUTO = "auto"
 NIKO_MODES = [NIKO_OFF, NIKO_AUTO]
-
-# Warm water (5.8): strategy for the automatic DHW charges
-SWW_OFF = "uit"
-SWW_ADAPTIVE = "adaptief"
-SWW_NIGHTLY = "elke_nacht"
-SWW_STRATEGIES = [SWW_OFF, SWW_ADAPTIVE, SWW_NIGHTLY]
 NIKO_STATE_OFF = "uit"
 NIKO_STATE_WAIT = "wacht"
 NIKO_STATE_ACTIVE = "actief"

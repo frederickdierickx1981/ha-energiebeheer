@@ -101,6 +101,7 @@
     },
     "sensor": {
       "warmtepomp_vermogen": { "name": "Warmtepomp vermogen" },
+      "sww_planning": { "name": "Warm water planning" },
       "sww_temperatuur": { "name": "Warm water temperatuur" },
       "sww_doeltemperatuur": { "name": "Warm water ingestelde temperatuur" },
       "sww_lading": {

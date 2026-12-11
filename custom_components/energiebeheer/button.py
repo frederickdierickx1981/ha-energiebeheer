@@ -45,5 +45,5 @@ class SwwNowButton(ButtonEntity):
         return link is not None and link.client is not None and link.client.conn is not None
 
     async def async_press(self) -> None:
-        assert self.coordinator.eebus is not None
-        await self.coordinator.eebus.async_dhw_charge(self.coordinator.settings.sww_default_temp)
+        await self.coordinator.async_sww_charge(self.coordinator.settings.sww_default_temp)
+        await self.coordinator.async_request_refresh()

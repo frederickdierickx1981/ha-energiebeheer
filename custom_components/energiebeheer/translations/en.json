@@ -101,6 +101,7 @@
     },
     "sensor": {
       "warmtepomp_vermogen": { "name": "Heat pump power" },
+      "sww_planning": { "name": "Hot water planning" },
       "sww_temperatuur": { "name": "Hot water temperature" },
       "sww_doeltemperatuur": { "name": "Hot water set temperature" },
       "sww_lading": {
