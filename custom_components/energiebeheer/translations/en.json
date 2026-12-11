@@ -23,7 +23,10 @@
           "aps_peak_w": "APsystems peak power (W)",
           "pv_tilt": "Panel tilt (°)",
           "pv_azimuth": "Panel azimuth (°, 180 = south)",
-          "niko_exclude": "Thermostats never lowered"
+          "niko_exclude": "Thermostats never lowered",
+          "eebus_host": "Vaillant EEBUS gateway: IP address or hostname (empty = no EEBUS)",
+          "eebus_port": "Vaillant EEBUS: port",
+          "eebus_ski": "Vaillant EEBUS: gateway SKI (40 characters)"
         }
       },
       "frank": {
@@ -47,7 +50,8 @@
       "invalid_host": "Invalid IP address or hostname.",
       "same_entity": "Import and export must be different sensors.",
       "invalid_auth": "Frank Energie login failed: check e-mail and password.",
-      "cannot_connect": "Frank Energie is not reachable."
+      "cannot_connect": "Frank Energie is not reachable.",
+      "invalid_ski": "Invalid SKI: 40 hexadecimal characters, required when the EEBUS gateway is set."
     },
     "abort": {
       "already_configured": "Energiebeheer is already configured.",
@@ -78,17 +82,30 @@
           "aps_peak_w": "APsystems peak power (W)",
           "pv_tilt": "Panel tilt (°)",
           "pv_azimuth": "Panel azimuth (°, 180 = south)",
-          "niko_exclude": "Thermostats never lowered"
+          "niko_exclude": "Thermostats never lowered",
+          "eebus_host": "Vaillant EEBUS gateway: IP address or hostname (empty = no EEBUS)",
+          "eebus_port": "Vaillant EEBUS: port",
+          "eebus_ski": "Vaillant EEBUS: gateway SKI (40 characters)"
         }
       }
     },
     "error": {
       "invalid_host": "Invalid IP address or hostname.",
-      "same_entity": "Import and export must be different sensors."
+      "same_entity": "Import and export must be different sensors.",
+      "invalid_ski": "Invalid SKI: 40 hexadecimal characters, required when the EEBUS gateway is set."
     }
   },
   "entity": {
     "sensor": {
+      "eebus_status": {
+        "name": "EEBUS status",
+        "state": {
+          "niet_verbonden": "Not connected",
+          "verbinden": "Connecting",
+          "wacht_op_vertrouwen": "Waiting for trust in the myVAILLANT app",
+          "verbonden": "Connected"
+        }
+      },
       "net_vermogen": { "name": "Grid power" },
       "pv_sma_vermogen": { "name": "PV SMA power" },
       "pv_apsystems_vermogen": { "name": "PV APsystems power" },

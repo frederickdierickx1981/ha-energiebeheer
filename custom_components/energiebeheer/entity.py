@@ -5,13 +5,14 @@ from __future__ import annotations
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.helpers.device_registry import DeviceInfo
 
-from .const import DOMAIN, SOURCE_AMTRON, SOURCE_APS, SOURCE_SMA
+from .const import DOMAIN, SOURCE_AMTRON, SOURCE_APS, SOURCE_SMA, SOURCE_VAILLANT
 
 _DEVICES = {
     "main": ("Energiebeheer", None, None),
     SOURCE_SMA: ("SMA Sunny Boy", "SMA", "Sunny Boy 4000"),
     SOURCE_APS: ("APsystems EZ1", "APsystems", "EZ1"),
     SOURCE_AMTRON: ("Laadpaal", "Mennekes", "AMTRON 4You 510"),
+    SOURCE_VAILLANT: ("Warmtepomp", "Vaillant", "aroTHERM plus (EEBUS)"),
 }
 
 

@@ -18,6 +18,7 @@ from homeassistant.const import (
     UnitOfPower,
     UnitOfTime,
 )
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import StateType
@@ -25,9 +26,11 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
 from . import EnergiebeheerConfigEntry
-from .const import DISHWASHER_HOURS, NIKO_STATES, SOURCE_AMTRON, SOURCE_APS, SOURCE_SMA, WASHER_HOURS
+from .const import DISHWASHER_HOURS, NIKO_STATES, SOURCE_AMTRON, SOURCE_APS, SOURCE_SMA, SOURCE_VAILLANT, WASHER_HOURS
 from .coordinator import EnergiebeheerCoordinator, EnergyData
 from .devices.amtron import STATES as AMTRON_STATES
+from .eebus.ship import STATES as EEBUS_STATES
+from .eebus_link import EebusLink
 from .entity import device_info
 from .logic.charge import REASONS
 from .logic.prices import ADVICES
@@ -451,6 +454,8 @@ async def async_setup_entry(
         for desc in SENSORS
         if desc.source is None or configured[desc.source]
     )
+    if coordinator.eebus is not None:
+        async_add_entities([EebusStatusSensor(coordinator.eebus, entry)])
 
 
 class EbSensor(CoordinatorEntity[EnergiebeheerCoordinator], SensorEntity):
@@ -486,3 +491,39 @@ class EbSensor(CoordinatorEntity[EnergiebeheerCoordinator], SensorEntity):
         if self.entity_description.attrs_fn is None:
             return None
         return self.entity_description.attrs_fn(self.coordinator.data)
+
+
+class EebusStatusSensor(SensorEntity):
+    """Connection to the Vaillant gateway over EEBUS (fase 9, stap 1)."""
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+    _attr_translation_key = "eebus_status"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = EEBUS_STATES
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, link: EebusLink, entry: EnergiebeheerConfigEntry) -> None:
+        self._link = link
+        self.entity_id = "sensor.eebus_status"
+        self._attr_unique_id = f"{entry.entry_id}_eebus_status"
+        self._attr_device_info = device_info(entry, SOURCE_VAILLANT)
+
+    async def async_added_to_hass(self) -> None:
+        self.async_on_remove(self._link.add_listener(self.async_write_ha_state))
+
+    @property
+    def native_value(self) -> str | None:
+        return self._link.client.state if self._link.client else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        client = self._link.client
+        return {
+            "eigen_ski": self._link.local_ski,
+            "gateway_ski": self._link.remote_ski,
+            "gateway": f"{self._link.host}:{self._link.port}",
+            "gateway_ship_id": client.remote_ship_id if client else None,
+            "laatste_fout": client.last_error if client else None,
+            "spine_berichten": client.datagrams_received if client else 0,
+        }

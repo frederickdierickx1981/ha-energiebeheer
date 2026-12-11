@@ -21,6 +21,9 @@ CONF_APS_PEAK = "aps_peak_w"
 CONF_PV_TILT = "pv_tilt"
 CONF_PV_AZIMUTH = "pv_azimuth"
 CONF_NIKO_EXCLUDE = "niko_exclude"
+CONF_EEBUS_HOST = "eebus_host"
+CONF_EEBUS_PORT = "eebus_port"
+CONF_EEBUS_SKI = "eebus_ski"
 
 DEFAULT_GRID_IMPORT = "sensor.energyhome_electrical_power_from_grid"
 DEFAULT_GRID_EXPORT = "sensor.energyhome_electrical_power_to_grid"
@@ -35,6 +38,7 @@ DEFAULT_SMA_PEAK = 4000
 DEFAULT_APS_PEAK = 800
 DEFAULT_PV_TILT = 35
 DEFAULT_PV_AZIMUTH = 180
+DEFAULT_EEBUS_PORT = 12480
 
 NIKO_PLATFORM = "nhc2"
 WEATHER_PLATFORM = "irm_kmi"
@@ -76,5 +80,10 @@ SOURCE_GRID = "grid"
 SOURCE_SMA = "sma"
 SOURCE_APS = "apsystems"
 SOURCE_AMTRON = "amtron"
+SOURCE_VAILLANT = "vaillant"
 
 STORAGE_VERSION = 1
+
+# EEBUS (5.7): own certificate, kept across reloads so the trust in the myVAILLANT app stays valid.
+EEBUS_STORAGE_KEY = f"{DOMAIN}.eebus"
+EEBUS_LOCAL_PORT = 4712

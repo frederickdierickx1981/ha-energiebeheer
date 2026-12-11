@@ -21,6 +21,10 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    CONF_EEBUS_HOST,
+    CONF_EEBUS_PORT,
+    CONF_EEBUS_SKI,
+    DEFAULT_EEBUS_PORT,
     CONF_AMTRON_HOST,
     CONF_AMTRON_PORT,
     CONF_AMTRON_UNIT,
@@ -80,6 +84,7 @@ from .const import (
     STORAGE_VERSION,
     WEATHER_PLATFORM,
 )
+from .eebus_link import EebusLink
 from .devices.amtron import STATE_CHARGING, STATE_CONNECTED, AmtronCharger, AmtronReading
 from .devices.apsystems import ApsReading, ApsystemsEz1
 from .devices.sma import SmaInverter, SmaReading
@@ -345,6 +350,17 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
             if cfg.get(CONF_AMTRON_HOST)
             else None
         )
+        self.eebus = (
+            EebusLink(
+                hass,
+                entry,
+                cfg[CONF_EEBUS_HOST],
+                cfg.get(CONF_EEBUS_PORT, DEFAULT_EEBUS_PORT),
+                cfg[CONF_EEBUS_SKI],
+            )
+            if cfg.get(CONF_EEBUS_HOST) and cfg.get(CONF_EEBUS_SKI)
+            else None
+        )
 
     async def async_load_state(self) -> None:
         """Restore persisted state (FS-04) and start listening to the grid sensors."""
@@ -360,8 +376,12 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
         self._unsub_grid = async_track_state_change_event(
             self.hass, [self._grid_import, self._grid_export], self._handle_grid_event
         )
+        if self.eebus is not None:
+            await self.eebus.async_start()
 
     async def async_close(self) -> None:
+        if self.eebus is not None:
+            await self.eebus.async_stop()
         if self._unsub_grid:
             self._unsub_grid()
             self._unsub_grid = None

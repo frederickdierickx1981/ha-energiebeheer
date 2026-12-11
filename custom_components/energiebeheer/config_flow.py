@@ -17,6 +17,9 @@ from .const import (
     CONF_AMTRON_HOST,
     CONF_AMTRON_PORT,
     CONF_AMTRON_UNIT,
+    CONF_EEBUS_HOST,
+    CONF_EEBUS_PORT,
+    CONF_EEBUS_SKI,
     CONF_APS_HOST,
     CONF_APS_PEAK,
     CONF_FRANK_EMAIL,
@@ -40,6 +43,7 @@ from .const import (
     DATA_FRANK_SITE,
     DEFAULT_AMTRON_UNIT,
     DEFAULT_APS_PEAK,
+    DEFAULT_EEBUS_PORT,
     DEFAULT_GRID_EXPORT,
     DEFAULT_GRID_IMPORT,
     DEFAULT_MAIN_FUSE,
@@ -55,10 +59,11 @@ from .const import (
     NIKO_PLATFORM,
     WEATHER_PLATFORM,
 )
+from .eebus.cert import is_valid_ski, normalize_ski
 from .frank import FrankAuthError, FrankClient, FrankError
 
 _HOST_RE = re.compile(r"^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$")
-_HOST_KEYS = (CONF_SMA_HOST, CONF_APS_HOST, CONF_AMTRON_HOST)
+_HOST_KEYS = (CONF_SMA_HOST, CONF_APS_HOST, CONF_AMTRON_HOST, CONF_EEBUS_HOST)
 
 _SENSOR = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor"))
 _WEATHER = selector.EntitySelector(selector.EntitySelectorConfig(domain="weather", integration=WEATHER_PLATFORM))
@@ -108,6 +113,9 @@ def _schema(cfg: dict[str, Any]) -> vol.Schema:
             vol.Optional(CONF_AMTRON_HOST, description=suggested(CONF_AMTRON_HOST)): _TEXT,
             vol.Required(CONF_AMTRON_PORT, default=cfg.get(CONF_AMTRON_PORT, DEFAULT_MODBUS_PORT)): _int(1, 65535),
             vol.Required(CONF_AMTRON_UNIT, default=cfg.get(CONF_AMTRON_UNIT, DEFAULT_AMTRON_UNIT)): _int(0, 255),
+            vol.Optional(CONF_EEBUS_HOST, description=suggested(CONF_EEBUS_HOST)): _TEXT,
+            vol.Required(CONF_EEBUS_PORT, default=cfg.get(CONF_EEBUS_PORT, DEFAULT_EEBUS_PORT)): _int(1, 65535),
+            vol.Optional(CONF_EEBUS_SKI, description=suggested(CONF_EEBUS_SKI)): _TEXT,
             vol.Required(CONF_MAIN_FUSE, default=cfg.get(CONF_MAIN_FUSE, DEFAULT_MAIN_FUSE)): _int(10, 125),
             vol.Optional(CONF_WEATHER, description=suggested(CONF_WEATHER)): _WEATHER,
             vol.Required(CONF_SMA_PEAK, default=cfg.get(CONF_SMA_PEAK, DEFAULT_SMA_PEAK)): _int(0, 30000),
@@ -129,6 +137,15 @@ def _clean(user_input: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
             data.pop(key, None)
         elif not _HOST_RE.match(data[key]):
             errors[key] = "invalid_host"
+    if data.get(CONF_EEBUS_SKI):
+        if is_valid_ski(data[CONF_EEBUS_SKI]):
+            data[CONF_EEBUS_SKI] = normalize_ski(data[CONF_EEBUS_SKI])
+        else:
+            errors[CONF_EEBUS_SKI] = "invalid_ski"
+    else:
+        data.pop(CONF_EEBUS_SKI, None)
+    if data.get(CONF_EEBUS_HOST) and not data.get(CONF_EEBUS_SKI):
+        errors[CONF_EEBUS_SKI] = "invalid_ski"
     if not data.get(CONF_WEATHER):
         data.pop(CONF_WEATHER, None)
     if data[CONF_GRID_IMPORT] == data[CONF_GRID_EXPORT]:

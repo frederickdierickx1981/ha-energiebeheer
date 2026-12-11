@@ -23,7 +23,10 @@
           "aps_peak_w": "APsystems piekvermogen (W)",
           "pv_tilt": "Helling panelen (°)",
           "pv_azimuth": "Oriëntatie panelen (°, 180 = zuid)",
-          "niko_exclude": "Thermostaten die nooit verlaagd worden"
+          "niko_exclude": "Thermostaten die nooit verlaagd worden",
+          "eebus_host": "Vaillant EEBUS-gateway: IP-adres of hostname (leeg = geen EEBUS)",
+          "eebus_port": "Vaillant EEBUS: poort",
+          "eebus_ski": "Vaillant EEBUS: SKI van de gateway (40 tekens)"
         }
       },
       "frank": {
@@ -47,7 +50,8 @@
       "invalid_host": "Ongeldig IP-adres of hostname.",
       "same_entity": "Afname en injectie moeten verschillende sensoren zijn.",
       "invalid_auth": "Aanmelden bij Frank Energie mislukt: controleer e-mail en wachtwoord.",
-      "cannot_connect": "Frank Energie is niet bereikbaar."
+      "cannot_connect": "Frank Energie is niet bereikbaar.",
+      "invalid_ski": "Ongeldige SKI: 40 hexadecimale tekens, verplicht als de EEBUS-gateway ingevuld is."
     },
     "abort": {
       "already_configured": "Energiebeheer is al ingesteld.",
@@ -78,17 +82,30 @@
           "aps_peak_w": "APsystems piekvermogen (W)",
           "pv_tilt": "Helling panelen (°)",
           "pv_azimuth": "Oriëntatie panelen (°, 180 = zuid)",
-          "niko_exclude": "Thermostaten die nooit verlaagd worden"
+          "niko_exclude": "Thermostaten die nooit verlaagd worden",
+          "eebus_host": "Vaillant EEBUS-gateway: IP-adres of hostname (leeg = geen EEBUS)",
+          "eebus_port": "Vaillant EEBUS: poort",
+          "eebus_ski": "Vaillant EEBUS: SKI van de gateway (40 tekens)"
         }
       }
     },
     "error": {
       "invalid_host": "Ongeldig IP-adres of hostname.",
-      "same_entity": "Afname en injectie moeten verschillende sensoren zijn."
+      "same_entity": "Afname en injectie moeten verschillende sensoren zijn.",
+      "invalid_ski": "Ongeldige SKI: 40 hexadecimale tekens, verplicht als de EEBUS-gateway ingevuld is."
     }
   },
   "entity": {
     "sensor": {
+      "eebus_status": {
+        "name": "EEBUS-status",
+        "state": {
+          "niet_verbonden": "Niet verbonden",
+          "verbinden": "Verbinden",
+          "wacht_op_vertrouwen": "Wacht op Vertrouwen in de myVAILLANT-app",
+          "verbonden": "Verbonden"
+        }
+      },
       "net_vermogen": { "name": "Net vermogen" },
       "pv_sma_vermogen": { "name": "PV SMA vermogen" },
       "pv_apsystems_vermogen": { "name": "PV APsystems vermogen" },
