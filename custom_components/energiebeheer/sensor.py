@@ -540,12 +540,6 @@ class EebusStatusSensor(SensorEntity):
         }
 
 
-def _kwh(value: float | None, unit: str | None) -> float | None:
-    if value is None:
-        return None
-    return value / 1000 if unit == "Wh" else value
-
-
 @dataclass(frozen=True, kw_only=True)
 class EebusSensorDescription(SensorEntityDescription):
     value_fn: Callable[[RemoteState], StateType]
@@ -572,15 +566,6 @@ EEBUS_SENSORS: tuple[EebusSensorDescription, ...] = (
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=0,
         value_fn=lambda r: r.measurement("HeatPumpAppliance", ("acPowerTotal",), "power")[0],
-    ),
-    EebusSensorDescription(
-        key="warmtepomp_energie",
-        translation_key="warmtepomp_energie",
-        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-        device_class=SensorDeviceClass.ENERGY,
-        state_class=SensorStateClass.TOTAL_INCREASING,
-        suggested_display_precision=2,
-        value_fn=lambda r: _kwh(*r.measurement("HeatPumpAppliance", ("acEnergyConsumed",), "energy")),
     ),
     EebusSensorDescription(
         key="sww_temperatuur",
