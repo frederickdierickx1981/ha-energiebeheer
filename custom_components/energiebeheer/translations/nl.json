@@ -102,8 +102,16 @@
     "sensor": {
       "warmtepomp_vermogen": { "name": "Warmtepomp vermogen" },
       "sww_temperatuur": { "name": "Warm water temperatuur" },
-      "sww_doeltemperatuur": { "name": "Warm water doeltemperatuur" },
-      "sww_lading": { "name": "Warm water lading" },
+      "sww_doeltemperatuur": { "name": "Warm water ingestelde temperatuur" },
+      "sww_lading": {
+        "name": "Warm water lading",
+        "state": {
+          "inactive": "Niet actief",
+          "active": "Aangevraagd",
+          "running": "Bezig",
+          "finished": "Klaar"
+        }
+      },
       "vaillant_buitentemperatuur": { "name": "Buitentemperatuur" },
       "eebus_status": {
         "name": "EEBUS-status",

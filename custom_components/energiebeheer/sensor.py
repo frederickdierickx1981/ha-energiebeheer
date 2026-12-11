@@ -551,6 +551,14 @@ def _setpoint_attrs(r: RemoteState) -> dict[str, Any]:
     return {"min": sp.get("min"), "max": sp.get("max"), "stap": sp.get("step"), "instelbaar": sp.get("changeable")}
 
 
+OVERRUN_STATES = ("inactive", "active", "running", "finished")
+
+
+def _overrun_status(r: RemoteState) -> str | None:
+    status = (r.dhw_overrun() or {}).get("status")
+    return status if status in OVERRUN_STATES else None
+
+
 def _overrun_attrs(r: RemoteState) -> dict[str, Any]:
     o = r.dhw_overrun() or {}
     return {"modus": r.dhw_mode(), "lading_aanvraagbaar": o.get("changeable")}
@@ -588,7 +596,9 @@ EEBUS_SENSORS: tuple[EebusSensorDescription, ...] = (
     EebusSensorDescription(
         key="sww_lading",
         translation_key="sww_lading",
-        value_fn=lambda r: (r.dhw_overrun() or {}).get("status"),
+        device_class=SensorDeviceClass.ENUM,
+        options=list(OVERRUN_STATES),  # spine-go HvacOverrunStatusType
+        value_fn=lambda r: _overrun_status(r),
         attrs_fn=_overrun_attrs,
     ),
     EebusSensorDescription(

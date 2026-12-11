@@ -102,8 +102,16 @@
     "sensor": {
       "warmtepomp_vermogen": { "name": "Heat pump power" },
       "sww_temperatuur": { "name": "Hot water temperature" },
-      "sww_doeltemperatuur": { "name": "Hot water target temperature" },
-      "sww_lading": { "name": "Hot water charge" },
+      "sww_doeltemperatuur": { "name": "Hot water set temperature" },
+      "sww_lading": {
+        "name": "Hot water charge",
+        "state": {
+          "inactive": "Inactive",
+          "active": "Requested",
+          "running": "Running",
+          "finished": "Finished"
+        }
+      },
       "vaillant_buitentemperatuur": { "name": "Outdoor temperature" },
       "eebus_status": {
         "name": "EEBUS status",

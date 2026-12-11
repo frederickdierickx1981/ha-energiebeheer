@@ -38,6 +38,7 @@ class EbNumberDescription(NumberEntityDescription):
     setting: str  # attribute path on coordinator.settings, e.g. "tariffs.network"
     needs_charger: bool = False
     needs_eebus: bool = False
+    vaillant_range: bool = False  # min/max from the Vaillant's DHW setpoint constraints
 
 
 def _config(
@@ -50,6 +51,7 @@ def _config(
     unit: str | None,
     needs_charger: bool = False,
     needs_eebus: bool = False,
+    vaillant_range: bool = False,
 ) -> EbNumberDescription:
     return EbNumberDescription(
         key=key,
@@ -64,6 +66,7 @@ def _config(
         setting=setting,
         needs_charger=needs_charger,
         needs_eebus=needs_eebus,
+        vaillant_range=vaillant_range,
     )
 
 
@@ -94,6 +97,12 @@ def _tariff(key: str, default: float, setting: str, maximum: float = 20.0) -> Eb
         entity_category=EntityCategory.CONFIG,
         default=default,
         setting=setting,
+    )
+
+
+def _sww_temp(key: str, default: float, setting: str) -> EbNumberDescription:
+    return _config(
+        key, default, setting, 35, 70, 1, UnitOfTemperature.CELSIUS, needs_eebus=True, vaillant_range=True
     )
 
 
@@ -138,9 +147,10 @@ NUMBERS = (
     _config("niko_prijsdrempel", 0, "niko_threshold", 0, 1, 0.01, EUR_KWH),
     _config("niko_min_duur", 60, "niko_min_minutes", 15, 240, 15, UnitOfTime.MINUTES),
     _config("niko_max_blokken", 2, "niko_max_blocks", 1, 6, 1, None),
-    _config("sww_standaard_temperatuur", 48, "sww_default_temp", 40, 55, 1, UnitOfTemperature.CELSIUS, needs_eebus=True),
-    _config("sww_zon_temperatuur", 60, "sww_solar_temp", 50, 70, 1, UnitOfTemperature.CELSIUS, needs_eebus=True),
-    _config("sww_minimum_temperatuur", 45, "sww_min_temp", 38, 50, 1, UnitOfTemperature.CELSIUS, needs_eebus=True),
+    # fallback 35-70 °C until the gateway sent its own limits
+    _sww_temp("sww_standaard_temperatuur", 48, "sww_default_temp"),
+    _sww_temp("sww_zon_temperatuur", 60, "sww_solar_temp"),
+    _sww_temp("sww_minimum_temperatuur", 45, "sww_min_temp"),
     _config("sww_zon_drempel", 1.5, "sww_solar_threshold_kw", 0.5, 5, 0.1, UnitOfPower.KILO_WATT, needs_eebus=True),
 )
 
@@ -181,12 +191,37 @@ class EbNumber(RestoreNumber):
         self._attr_unique_id = f"{entry.entry_id}_{description.key}"
         self._attr_device_info = device_info(entry, _device(description))
         self._attr_native_value = description.default
+        self._shown_limits: tuple[float | None, float | None] = (None, None)
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
         if (last := await self.async_get_last_number_data()) and last.native_value is not None:
             self._attr_native_value = last.native_value
         self._apply()
+        if self.entity_description.vaillant_range and self.coordinator.eebus is not None:
+            self.async_on_remove(self.coordinator.eebus.add_listener(self._vaillant_changed))
+
+    def _vaillant_limit(self, key: str) -> float | None:
+        link = self.coordinator.eebus
+        if not self.entity_description.vaillant_range or link is None or link.client is None:
+            return None
+        return (link.client.remote.dhw_setpoint() or {}).get(key)
+
+    def _vaillant_changed(self) -> None:
+        limits = (self._vaillant_limit("min"), self._vaillant_limit("max"))
+        if limits != self._shown_limits:
+            self._shown_limits = limits
+            self.async_write_ha_state()
+
+    @property
+    def native_min_value(self) -> float:
+        value = self._vaillant_limit("min")
+        return value if value is not None else self.entity_description.native_min_value
+
+    @property
+    def native_max_value(self) -> float:
+        value = self._vaillant_limit("max")
+        return value if value is not None else self.entity_description.native_max_value
 
     def _apply(self) -> None:
         *path, name = self.entity_description.setting.split(".")
