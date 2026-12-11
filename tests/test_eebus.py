@@ -7,6 +7,7 @@ import pytest
 
 from eebus.cert import create_certificate, is_valid_ski, ski_from_pem, ssl_context
 from eebus.eebusjson import from_eebus, to_eebus
+from eebus.spine import LocalDevice, summarize_discovery, summarize_use_cases
 from eebus.ship import (
     PATH,
     STATE_CONNECTED,
@@ -111,3 +112,45 @@ async def test_client_disconnects_on_wrong_ski_or_abort(wrong_ski, error):
         task.cancel()
         await session.close()
         await runner.cleanup()
+
+
+# The first datagram the VR 940 sent (HA debug log, 11/12/2026)
+VR940_READ = {
+    "datagram": {
+        "header": {
+            "specificationVersion": "1.3.0",
+            "addressSource": {"device": "d:_i:42332_21264300203000000933225116N6_2", "entity": [0], "feature": 0},
+            "addressDestination": {"entity": [0], "feature": 0},
+            "msgCounter": 5,
+            "cmdClassifier": "read",
+            "ackRequest": True,
+        },
+        "payload": {"cmd": [{"nodeManagementDetailedDiscoveryData": {}}]},
+    }
+}
+
+
+def test_spine_answers_vr940_discovery_read():
+    device = LocalDevice("d:_n:Energiebeheer_HomeAssistant-b81a0bf5", "Energiebeheer", "HomeAssistant", "b81a0bf5")
+    (answer,) = device.handle(VR940_READ)
+    header = answer["datagram"]["header"]
+    assert header["cmdClassifier"] == "reply"
+    assert header["msgCounterReference"] == 5
+    assert header["addressDestination"] == {
+        "device": "d:_i:42332_21264300203000000933225116N6_2",
+        "entity": [0],
+        "feature": 0,
+    }
+    # survives the EEBUS JSON round trip and reads back as our own announcement
+    data = from_eebus(json.loads(json.dumps(to_eebus(answer))))["datagram"]["payload"]["cmd"][0]
+    summary = summarize_discovery(data["nodeManagementDetailedDiscoveryData"])
+    assert summary["device_type"] == "EnergyManagementSystem"
+    assert summary["entities"] == ["[0] DeviceInformation", "[1] CEM"]
+
+    use_cases = device.handle({"datagram": {**VR940_READ["datagram"], "payload": {"cmd": [{"nodeManagementUseCaseData": {}}]}}})
+    data = from_eebus(json.loads(json.dumps(to_eebus(use_cases[0]))))["datagram"]["payload"]["cmd"][0]
+    assert any("optimizationOfSelfConsumptionByHeatPumpCompressorFlexibility" in uc for uc in summarize_use_cases(data["nodeManagementUseCaseData"]))
+
+    call = {"datagram": {**VR940_READ["datagram"], "payload": {"cmd": [{"nodeManagementSubscriptionRequestCall": {}}]}}}
+    call["datagram"]["header"] = {**VR940_READ["datagram"]["header"], "cmdClassifier": "call"}
+    assert device.handle(call)[0]["datagram"]["payload"]["cmd"][0] == {"resultData": {"errorNumber": 0}}

@@ -14,6 +14,7 @@ import aiohttp
 
 from .cert import normalize_ski, ski_from_der
 from .eebusjson import from_eebus, to_eebus
+from .spine import LocalDevice, first_cmd, function_name, summarize_discovery, summarize_use_cases
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -231,6 +232,10 @@ class EebusClient:
         self.connected_since: float | None = None
         self.datagrams_received = 0
         self.conn: ShipConnection | None = None
+        self.local_address = f"d:_n:Energiebeheer_HomeAssistant-{local_ship_id[-8:]}"
+        self.remote_device: str | None = None
+        self.remote_discovery: dict[str, Any] | None = None
+        self.remote_use_cases: list[str] | None = None
 
     def _set(self, state: str, error: str | None = None) -> None:
         changed = state != self.state or (error is not None and error != self.last_error)
@@ -280,14 +285,46 @@ class EebusClient:
             self.remote_ship_id = conn.remote_ship_id
             self._set(STATE_CONNECTED, "")
             _LOGGER.info("EEBUS verbonden met %s (%s)", self.url, conn.remote_ship_id)
+            device = LocalDevice(self.local_address, "Energiebeheer", "HomeAssistant", self.local_ship_id[-8:])
+            requested = False
             try:
                 while True:
-                    datagram = await conn.receive_spine()
-                    if datagram is not None:
-                        self.datagrams_received += 1
-                        _LOGGER.debug("EEBUS SPINE ontvangen: %s", datagram)
+                    message = await conn.receive_spine()
+                    if message is None:
+                        continue
+                    self.datagrams_received += 1
+                    _LOGGER.debug("EEBUS SPINE ontvangen: %s", message)
+                    for answer in device.handle(message):
+                        _LOGGER.debug("EEBUS SPINE verstuurd: %s", answer)
+                        await conn.send_spine(answer)
+                    self._store_reply(message)
+                    if not requested and device.remote_address:
+                        requested = True
+                        self.remote_device = device.remote_address
+                        for function in ("nodeManagementDetailedDiscoveryData", "nodeManagementUseCaseData"):
+                            request = device.read(function)
+                            _LOGGER.debug("EEBUS SPINE verstuurd: %s", request)
+                            await conn.send_spine(request)
             finally:
                 self.conn = None
+
+    def _store_reply(self, message: dict[str, Any]) -> None:
+        """Keep what the gateway announces (fase 9, stap 2)."""
+        datagram = message.get("datagram", {})
+        if datagram.get("header", {}).get("cmdClassifier") not in ("reply", "notify"):
+            return
+        function = function_name(datagram)
+        data = first_cmd(datagram).get(function or "")
+        if not isinstance(data, dict):
+            return
+        if function == "nodeManagementDetailedDiscoveryData" and data.get("deviceInformation"):
+            self.remote_discovery = summarize_discovery(data)
+        elif function == "nodeManagementUseCaseData":
+            self.remote_use_cases = summarize_use_cases(data)
+        else:
+            return
+        _LOGGER.info("EEBUS gateway kondigt aan (%s): %s", function, data)
+        self._on_change()
 
     async def close(self) -> None:
         if self.conn is not None:

@@ -502,6 +502,7 @@ class EebusStatusSensor(SensorEntity):
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_options = EEBUS_STATES
     _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _unrecorded_attributes = frozenset({"gateway_features", "gateway_entiteiten", "gateway_use_cases"})
 
     def __init__(self, link: EebusLink, entry: EnergiebeheerConfigEntry) -> None:
         self._link = link
@@ -519,6 +520,7 @@ class EebusStatusSensor(SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         client = self._link.client
+        discovery = (client.remote_discovery if client else None) or {}
         return {
             "eigen_ski": self._link.local_ski,
             "gateway_ski": self._link.remote_ski,
@@ -526,4 +528,9 @@ class EebusStatusSensor(SensorEntity):
             "gateway_ship_id": client.remote_ship_id if client else None,
             "laatste_fout": client.last_error if client else None,
             "spine_berichten": client.datagrams_received if client else 0,
+            "gateway_spine_adres": client.remote_device if client else None,
+            "gateway_toestel": discovery.get("device_type"),
+            "gateway_entiteiten": discovery.get("entities"),
+            "gateway_features": discovery.get("features"),
+            "gateway_use_cases": client.remote_use_cases if client else None,
         }
