@@ -96,6 +96,9 @@
     }
   },
   "entity": {
+    "button": {
+      "sww_nu_laden": { "name": "Heat hot water now" }
+    },
     "sensor": {
       "warmtepomp_vermogen": { "name": "Heat pump power" },
       "sww_temperatuur": { "name": "Hot water temperature" },
@@ -209,7 +212,11 @@
       "niko_duur_aandeel": { "name": "Most expensive share of the day" },
       "niko_prijsdrempel": { "name": "Expensive above" },
       "niko_min_duur": { "name": "Minimum expensive period" },
-      "niko_max_blokken": { "name": "Max setbacks per day" }
+      "niko_max_blokken": { "name": "Max setbacks per day" },
+      "sww_standaard_temperatuur": { "name": "Hot water default temperature" },
+      "sww_zon_temperatuur": { "name": "Hot water temperature on solar surplus" },
+      "sww_minimum_temperatuur": { "name": "Hot water minimum temperature" },
+      "sww_zon_drempel": { "name": "Hot water solar surplus threshold" }
     },
     "select": {
       "laden_modus": {
@@ -241,6 +248,14 @@
         "state": {
           "off": "Off",
           "auto": "Auto"
+        }
+      },
+      "sww_strategie": {
+        "name": "Hot water strategy",
+        "state": {
+          "uit": "Off",
+          "adaptief": "Adaptive",
+          "elke_nacht": "Every night"
         }
       }
     },

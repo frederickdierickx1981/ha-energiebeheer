@@ -13,12 +13,13 @@ from homeassistant.components import zeroconf
 from homeassistant.components.network import async_get_source_ip
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
 
 from .const import EEBUS_LOCAL_PORT, EEBUS_STORAGE_KEY
 from .eebus.cert import create_certificate, normalize_ski, ski_from_pem, ssl_context
-from .eebus.ship import PATH, EebusClient
+from .eebus.ship import PATH, EebusClient, ShipError
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -72,6 +73,20 @@ class EebusLink:
         self._task = self.entry.async_create_background_task(
             self.hass, self.client.run(), f"energiebeheer eebus {self.host}"
         )
+
+    async def async_dhw_charge(self, target: float) -> None:
+        """Start a one-time DHW charge with target as the DHW setpoint."""
+        client = self.client
+        if client is None or client.conn is None:
+            raise HomeAssistantError("Niet verbonden met de Vaillant-gateway")
+        try:
+            setpoint = client.remote.dhw_setpoint()
+            if setpoint is None or setpoint.get("value") != target:
+                await client.set_dhw_setpoint(target)
+            await client.start_dhw_charge()
+        except ShipError as err:
+            raise HomeAssistantError(f"Warmwaterlading niet gestart: {err}") from err
+        _LOGGER.info("EEBUS: warmwaterlading gestart naar %s °C", target)
 
     async def _announce(self, ship_id: str) -> None:
         """SHIP 7.3.2: be visible in the myVAILLANT app under EEBUS → available devices."""

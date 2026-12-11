@@ -96,6 +96,9 @@
     }
   },
   "entity": {
+    "button": {
+      "sww_nu_laden": { "name": "Warm water nu opwarmen" }
+    },
     "sensor": {
       "warmtepomp_vermogen": { "name": "Warmtepomp vermogen" },
       "sww_temperatuur": { "name": "Warm water temperatuur" },
@@ -209,7 +212,11 @@
       "niko_duur_aandeel": { "name": "Duurste deel van de dag" },
       "niko_prijsdrempel": { "name": "Duur vanaf" },
       "niko_min_duur": { "name": "Minimale dure periode" },
-      "niko_max_blokken": { "name": "Max. verlagingen per dag" }
+      "niko_max_blokken": { "name": "Max. verlagingen per dag" },
+      "sww_standaard_temperatuur": { "name": "Warm water standaardtemperatuur" },
+      "sww_zon_temperatuur": { "name": "Warm water temperatuur bij zonoverschot" },
+      "sww_minimum_temperatuur": { "name": "Warm water minimumtemperatuur" },
+      "sww_zon_drempel": { "name": "Warm water zonoverschotdrempel" }
     },
     "select": {
       "laden_modus": {
@@ -241,6 +248,14 @@
         "state": {
           "off": "Uit",
           "auto": "Auto"
+        }
+      },
+      "sww_strategie": {
+        "name": "Warm water strategie",
+        "state": {
+          "uit": "Uit",
+          "adaptief": "Adaptief",
+          "elke_nacht": "Elke nacht"
         }
       }
     },

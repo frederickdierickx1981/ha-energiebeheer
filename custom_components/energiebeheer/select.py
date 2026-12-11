@@ -1,4 +1,4 @@
-"""Selects: charge mode (5.3), charge planning (5.4) and the Niko setback (5.9)."""
+"""Selects: charge mode (5.3), charge planning (5.4), warm water (5.8) and the Niko setback (5.9)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import ExtraStoredData, RestoredExtraData, RestoreEntity
 
 from . import EnergiebeheerConfigEntry
-from .const import NIKO_MODES, NIKO_OFF
+from .const import NIKO_MODES, NIKO_OFF, SOURCE_VAILLANT, SWW_ADAPTIVE, SWW_STRATEGIES
 from .coordinator import EnergiebeheerCoordinator
 from .entity import device_info
 from .logic.cars import CAR_OPTIONS, DEFAULT_CAR
@@ -24,6 +24,7 @@ class EbSelectDescription(SelectEntityDescription):
     default: str
     needs_charger: bool = False
     needs_planning: bool = False
+    needs_eebus: bool = False
 
 
 SELECTS = (
@@ -43,6 +44,10 @@ SELECTS = (
         key="niko_tariefverlaging", translation_key="niko_tariefverlaging", options=NIKO_MODES,
         setting="niko_mode", default=NIKO_OFF,
     ),
+    EbSelectDescription(
+        key="sww_strategie", translation_key="sww_strategie", options=SWW_STRATEGIES, setting="sww_strategy",
+        default=SWW_ADAPTIVE, needs_eebus=True,
+    ),
 )
 
 
@@ -55,7 +60,8 @@ async def async_setup_entry(
     async_add_entities(
         EbSelect(coordinator, entry, desc)
         for desc in SELECTS
-        if not desc.needs_charger or coordinator.amtron is not None
+        if (not desc.needs_charger or coordinator.amtron is not None)
+        and (not desc.needs_eebus or coordinator.eebus is not None)
     )
 
 
@@ -73,7 +79,10 @@ class EbSelect(SelectEntity, RestoreEntity):
         self.entity_description = description
         self.entity_id = f"select.{description.key}"
         self._attr_unique_id = f"{entry.entry_id}_{description.key}"
-        self._attr_device_info = device_info(entry, "amtron" if description.needs_charger else "main")
+        if description.needs_charger:
+            self._attr_device_info = device_info(entry, "amtron")
+        else:
+            self._attr_device_info = device_info(entry, SOURCE_VAILLANT if description.needs_eebus else "main")
         self._attr_current_option = description.default
 
     async def async_added_to_hass(self) -> None:

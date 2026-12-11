@@ -16,6 +16,7 @@ from eebus.ship import (
     SUBPROTOCOL,
     EebusClient,
     ShipConnection,
+    ShipError,
 )
 
 # ship-go ship/helper_test.go
@@ -191,10 +192,17 @@ def test_remote_state_values():
     assert remote.measurement("HeatPumpAppliance", ("acPowerTotal",), "power") == (1500, "W")
     assert remote.measurement("HeatPumpAppliance", ("acEnergyConsumed",), "energy") == (567890, "Wh")
 
-    remote.update([4], "setpointListData", {"setpointData": [{"setpointId": 3, "value": {"number": 50}, "isSetpointChangeable": True}]})
+    # as the VR 940 sends it: empty setpoints next to the absolute DHW one
+    remote.update([4], "setpointDescriptionListData", {"setpointDescriptionData": [
+        {"setpointId": 0, "measurementId": 0},
+        {"setpointId": 1, "measurementId": 0, "setpointType": "valueAbsolute", "unit": "degC", "scopeType": "dhwTemperature"},
+        {"setpointId": 2, "measurementId": 0}]})
+    remote.update([4], "setpointListData", {"setpointData": [
+        {"setpointId": 0}, {"setpointId": 1, "value": {"number": 48}, "isSetpointChangeable": True}, {"setpointId": 2}]})
     remote.update([4], "setpointConstraintsListData", {"setpointConstraintsData": [
-        {"setpointId": 3, "setpointRangeMin": {"number": 35}, "setpointRangeMax": {"number": 70}}]})
-    assert remote.dhw_setpoint() == {"id": 3, "value": 50, "min": 35, "max": 70, "step": None, "changeable": True}
+        {"setpointId": 0},
+        {"setpointId": 1, "setpointRangeMin": {"number": 35}, "setpointRangeMax": {"number": 7, "scale": 1}}]})
+    assert remote.dhw_setpoint() == {"id": 1, "value": 48, "min": 35, "max": 70, "step": None, "changeable": True}
 
     remote.update([4], "hvacOverrunDescriptionListData", {"hvacOverrunDescriptionData": [
         {"overrunId": 1, "overrunType": "oneTimeDhw", "isOverrunStatusChangeable": True}]})
@@ -211,3 +219,67 @@ def test_subscribe_request():
     request = cmd["nodeManagementSubscriptionRequestCall"]["subscriptionRequest"]
     assert request["serverAddress"] == {"device": "d:_i:42332_21264300203000000933225116N6_2", "entity": [4], "feature": 18}
     assert request["clientAddress"] == {"device": "d:_n:eb", "entity": [1], "feature": 1}
+
+
+class _FakeConn:
+    def __init__(self) -> None:
+        self.sent: list[dict] = []
+
+    async def send_spine(self, datagram: dict) -> None:
+        self.sent.append(datagram)
+
+
+def _write_client() -> tuple[EebusClient, _FakeConn]:
+    client = EebusClient(None, "gw", 4711, "33" * 20, None, "Energiebeheer-HomeAssistant-b81a0bf5", lambda: None)
+    client.conn = conn = _FakeConn()
+    client.device = LocalDevice("d:_n:eb", "b", "m", "s")
+    client.device.handle(VR940_READ)
+    client.remote.set_discovery({
+        "entityInformation": [{"description": {"entityAddress": {"entity": [4]}, "entityType": "DHWCircuit"}}],
+        "featureInformation": [
+            {"description": {"featureAddress": {"entity": [4], "feature": 9}, "featureType": "HVAC", "role": "server"}},
+            {"description": {"featureAddress": {"entity": [4], "feature": 18}, "featureType": "Setpoint", "role": "server"}},
+        ],
+    })
+    client.remote.update([4], "setpointDescriptionListData", {"setpointDescriptionData": [
+        {"setpointId": 1, "setpointType": "valueAbsolute", "scopeType": "dhwTemperature"}]})
+    client.remote.update([4], "setpointListData", {"setpointData": [{"setpointId": 1, "value": {"number": 48}}]})
+    client.remote.update([4], "hvacOverrunDescriptionListData", {"hvacOverrunDescriptionData": [
+        {"overrunId": 0, "overrunType": "oneTimeDhw"}]})
+    return client, conn
+
+
+async def _answer(client: EebusClient, conn: _FakeConn, error: int) -> None:
+    while not conn.sent:
+        await asyncio.sleep(0)
+    counter = conn.sent[-1]["datagram"]["header"]["msgCounter"]
+    client._resolve_result({"datagram": {"header": {"cmdClassifier": "result", "msgCounterReference": counter},
+                                         "payload": {"cmd": [{"resultData": {"errorNumber": error}}]}}})
+
+
+async def test_write_dhw_setpoint_and_charge():
+    client, conn = _write_client()
+    await asyncio.gather(client.set_dhw_setpoint(55), _answer(client, conn, 0))
+    header = conn.sent[0]["datagram"]["header"]
+    assert header["cmdClassifier"] == "write" and header["ackRequest"] is True
+    assert header["addressDestination"]["entity"] == [4] and header["addressDestination"]["feature"] == 18
+    # spine-go partial write: function, filter, then the data
+    assert to_eebus({"cmd": conn.sent[0]["datagram"]["payload"]["cmd"][0]})["cmd"] == [
+        {"function": "setpointListData"},
+        {"filter": [[{"cmdControl": [{"partial": []}]}]]},
+        {"setpointListData": [{"setpointData": [[{"setpointId": 1}, {"value": [{"number": 55}, {"scale": 0}]}]]}]},
+    ]
+    assert client.remote.dhw_setpoint()["value"] == 55
+
+    conn.sent.clear()
+    await asyncio.gather(client.start_dhw_charge(), _answer(client, conn, 0))
+    cmd = conn.sent[0]["datagram"]["payload"]["cmd"][0]
+    assert conn.sent[0]["datagram"]["header"]["addressDestination"]["feature"] == 9
+    assert cmd["hvacOverrunListData"] == {"hvacOverrunData": [{"overrunId": 0, "overrunStatus": "active"}]}
+
+
+async def test_write_refused_by_gateway():
+    client, conn = _write_client()
+    with pytest.raises(ShipError, match="weigert"):
+        await asyncio.gather(client.start_dhw_charge(), _answer(client, conn, 7))
+    assert client._pending == {}

@@ -14,7 +14,16 @@ import aiohttp
 
 from .cert import normalize_ski, ski_from_der
 from .eebusjson import from_eebus, to_eebus
-from .spine import LocalDevice, RemoteState, first_cmd, function_name, summarize_discovery, summarize_use_cases
+from .spine import (
+    LocalDevice,
+    RemoteState,
+    first_cmd,
+    function_name,
+    overrun_write,
+    setpoint_write,
+    summarize_discovery,
+    summarize_use_cases,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -31,6 +40,7 @@ CMI_TIMEOUT = 10.0  # SHIP 4.2
 ACCESS_TIMEOUT = 60.0  # SHIP 13.4.6.2.1
 READ_DELAY = 5.0  # s after the gateway's discovery, unless it reads our destination list sooner
 READ_RETRY = 60.0  # s, re-read the gateway's data
+WRITE_TIMEOUT = 10.0  # s, wait for the gateway's result on a write
 
 # Connection states (sensor.eebus_status)
 STATE_DISCONNECTED = "niet_verbonden"
@@ -239,6 +249,8 @@ class EebusClient:
         self.remote_discovery: dict[str, Any] | None = None
         self.remote_use_cases: list[str] | None = None
         self.remote = RemoteState()
+        self.device: LocalDevice | None = None
+        self._pending: dict[int, asyncio.Future[dict[str, Any]]] = {}
 
     def _set(self, state: str, error: str | None = None) -> None:
         changed = state != self.state or (error is not None and error != self.last_error)
@@ -290,6 +302,7 @@ class EebusClient:
             _LOGGER.info("EEBUS verbonden met %s (%s)", self.url, conn.remote_ship_id)
             try:
                 device = LocalDevice(self.local_address, "Energiebeheer", "HomeAssistant", self.local_ship_id[-8:])
+                self.device = device
                 requested = False
                 reads_due: float | None = None  # when to (re)send the stap-3 reads
                 while True:
@@ -302,6 +315,7 @@ class EebusClient:
                             _LOGGER.debug("EEBUS SPINE verstuurd: %s", answer)
                             await conn.send_spine(answer)
                         self._log_error_result(message)
+                        self._resolve_result(message)
                         kind = self._store_reply(message)
                         if kind == "discovery" and reads_due is None:
                             # the gateway may not know our device yet: wait until it read our destination list
@@ -320,6 +334,10 @@ class EebusClient:
                         reads_due = now + READ_RETRY
             finally:
                 self.conn = None
+                self.device = None
+                for future in self._pending.values():
+                    if not future.done():
+                        future.set_exception(ShipError("verbinding verbroken"))
 
     async def _request_data(self, conn: ShipConnection, device: LocalDevice) -> None:
         """Stap 3: subscribe to and read every measurement, setpoint and HVAC feature."""
@@ -338,6 +356,52 @@ class EebusClient:
         result = first_cmd(datagram).get("resultData", {})
         if result.get("errorNumber"):
             _LOGGER.info("EEBUS gateway weigert bericht %s: %s", datagram["header"].get("msgCounterReference"), result)
+
+    def _resolve_result(self, message: dict[str, Any]) -> None:
+        datagram = message.get("datagram", {})
+        header = datagram.get("header", {})
+        if header.get("cmdClassifier") != "result":
+            return
+        future = self._pending.get(header.get("msgCounterReference"))
+        if future is not None and not future.done():
+            future.set_result(first_cmd(datagram).get("resultData", {}))
+
+    async def write(self, entity_type: str, feature_type: str, function: str, data: dict[str, Any]) -> None:
+        """Write to a server feature of the gateway and wait for its result."""
+        conn, device = self.conn, self.device
+        if conn is None or device is None:
+            raise ShipError("niet verbonden met de gateway")
+        address = self.remote.server_feature(entity_type, feature_type)
+        if address is None:
+            raise ShipError(f"gateway biedt geen {feature_type} voor {entity_type}")
+        request = device.write_remote(function, data, *address)
+        counter = request["datagram"]["header"]["msgCounter"]
+        future: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
+        self._pending[counter] = future
+        try:
+            _LOGGER.debug("EEBUS SPINE verstuurd: %s", request)
+            await conn.send_spine(request)
+            result = await asyncio.wait_for(future, WRITE_TIMEOUT)
+        except TimeoutError as err:
+            raise ShipError(f"gateway antwoordt niet op {function}") from err
+        finally:
+            self._pending.pop(counter, None)
+        if result.get("errorNumber"):
+            raise ShipError(f"gateway weigert {function}: {result.get('description') or result}")
+        self.remote.update(address[0], function, data)
+        self._on_change()
+
+    async def set_dhw_setpoint(self, value: float) -> None:
+        setpoint = self.remote.dhw_setpoint()
+        if setpoint is None:
+            raise ShipError("gateway meldt geen SWW-doeltemperatuur")
+        await self.write("DHWCircuit", "Setpoint", "setpointListData", setpoint_write(setpoint["id"], value))
+
+    async def start_dhw_charge(self) -> None:
+        overrun = self.remote.dhw_overrun()
+        if overrun is None:
+            raise ShipError("gateway biedt geen eenmalige SWW-lading")
+        await self.write("DHWCircuit", "HVAC", "hvacOverrunListData", overrun_write(overrun["id"]))
 
     def _store_reply(self, message: dict[str, Any]) -> str | None:
         """Keep what the gateway announces and sends; returns 'discovery' when its discovery came in."""

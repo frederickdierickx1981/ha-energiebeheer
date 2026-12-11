@@ -19,7 +19,7 @@ from .logic.cars import CAR_OPTIONS
 from .logic.charge import MODE_PLAN, MODES
 from .logic.plan import PLAN_MODES
 
-PLATFORMS = [Platform.SENSOR, Platform.NUMBER, Platform.SELECT, Platform.SWITCH, Platform.TIME]
+PLATFORMS = [Platform.BUTTON, Platform.SENSOR, Platform.NUMBER, Platform.SELECT, Platform.SWITCH, Platform.TIME]
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 

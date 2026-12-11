@@ -1,4 +1,4 @@
-"""Settings as number entities: peak, charging and planning, tariffs and the Niko setback."""
+"""Settings as number entities: peak, charging and planning, tariffs, the Niko setback and warm water."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import EnergiebeheerConfigEntry
-from .const import DEFAULT_PEAK_LIMIT_KW, DEFAULT_PEAK_MARGIN_PCT
+from .const import DEFAULT_PEAK_LIMIT_KW, DEFAULT_PEAK_MARGIN_PCT, SOURCE_VAILLANT
 from .coordinator import EnergiebeheerCoordinator
 from .entity import device_info
 from .logic.prices import Tariffs
@@ -37,6 +37,7 @@ class EbNumberDescription(NumberEntityDescription):
     default: float
     setting: str  # attribute path on coordinator.settings, e.g. "tariffs.network"
     needs_charger: bool = False
+    needs_eebus: bool = False
 
 
 def _config(
@@ -48,6 +49,7 @@ def _config(
     step: float,
     unit: str | None,
     needs_charger: bool = False,
+    needs_eebus: bool = False,
 ) -> EbNumberDescription:
     return EbNumberDescription(
         key=key,
@@ -61,6 +63,7 @@ def _config(
         default=default,
         setting=setting,
         needs_charger=needs_charger,
+        needs_eebus=needs_eebus,
     )
 
 
@@ -135,6 +138,10 @@ NUMBERS = (
     _config("niko_prijsdrempel", 0, "niko_threshold", 0, 1, 0.01, EUR_KWH),
     _config("niko_min_duur", 60, "niko_min_minutes", 15, 240, 15, UnitOfTime.MINUTES),
     _config("niko_max_blokken", 2, "niko_max_blocks", 1, 6, 1, None),
+    _config("sww_standaard_temperatuur", 48, "sww_default_temp", 40, 55, 1, UnitOfTemperature.CELSIUS, needs_eebus=True),
+    _config("sww_zon_temperatuur", 60, "sww_solar_temp", 50, 70, 1, UnitOfTemperature.CELSIUS, needs_eebus=True),
+    _config("sww_minimum_temperatuur", 45, "sww_min_temp", 38, 50, 1, UnitOfTemperature.CELSIUS, needs_eebus=True),
+    _config("sww_zon_drempel", 1.5, "sww_solar_threshold_kw", 0.5, 5, 0.1, UnitOfPower.KILO_WATT, needs_eebus=True),
 )
 
 
@@ -147,8 +154,15 @@ async def async_setup_entry(
     async_add_entities(
         EbNumber(coordinator, entry, desc)
         for desc in NUMBERS
-        if not desc.needs_charger or coordinator.amtron is not None
+        if (not desc.needs_charger or coordinator.amtron is not None)
+        and (not desc.needs_eebus or coordinator.eebus is not None)
     )
+
+
+def _device(description: EbNumberDescription) -> str:
+    if description.needs_charger:
+        return "amtron"
+    return SOURCE_VAILLANT if description.needs_eebus else "main"
 
 
 class EbNumber(RestoreNumber):
@@ -165,7 +179,7 @@ class EbNumber(RestoreNumber):
         self.entity_description = description
         self.entity_id = f"number.{description.key}"
         self._attr_unique_id = f"{entry.entry_id}_{description.key}"
-        self._attr_device_info = device_info(entry, "amtron" if description.needs_charger else "main")
+        self._attr_device_info = device_info(entry, _device(description))
         self._attr_native_value = description.default
 
     async def async_added_to_hass(self) -> None:

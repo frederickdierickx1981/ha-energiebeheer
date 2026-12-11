@@ -82,6 +82,7 @@ from .const import (
     SOURCE_APS,
     SOURCE_SMA,
     STORAGE_VERSION,
+    SWW_ADAPTIVE,
     WEATHER_PLATFORM,
 )
 from .eebus_link import EebusLink
@@ -175,6 +176,11 @@ class Settings:
     niko_threshold: float = 0.0  # €/kWh, 0 = only the percentile
     niko_min_minutes: float = 60.0
     niko_max_blocks: float = 2.0
+    sww_strategy: str = SWW_ADAPTIVE
+    sww_default_temp: float = 48.0
+    sww_solar_temp: float = 60.0
+    sww_min_temp: float = 45.0
+    sww_solar_threshold_kw: float = 1.5
 
     @property
     def car_consumption(self) -> float:

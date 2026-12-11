@@ -69,6 +69,7 @@ class LocalDevice:
         source: tuple[list[int], int] = ([0], 0),
         destination: tuple[list[int], int] = ([0], 0),
         reference: int | None = None,
+        ack: bool = False,
     ) -> dict[str, Any]:
         dest: dict[str, Any] = {"entity": destination[0], "feature": destination[1]}
         if self.remote_address:
@@ -82,7 +83,16 @@ class LocalDevice:
         if reference is not None:
             header["msgCounterReference"] = reference
         header["cmdClassifier"] = classifier
+        if ack:
+            header["ackRequest"] = True
         return {"datagram": {"header": header, "payload": {"cmd": [cmd]}}}
+
+    def write_remote(self, function: str, data: dict[str, Any], entity: list[int], feature: int) -> dict[str, Any]:
+        """Partial write to a server feature of the peer (spine-go NotifyOrWriteCmdType), acknowledged."""
+        cmd = {"function": function, "filter": [{"cmdControl": {"partial": {}}}], function: data}
+        return self.datagram(
+            "write", cmd, source=(CEM_ENTITY, CEM_FEATURE), destination=(entity, feature), ack=True
+        )
 
     def read(self, function: str) -> dict[str, Any]:
         return self.datagram("read", {function: {}})
@@ -350,6 +360,17 @@ class RemoteState:
     def entity(self, entity_type: str) -> tuple[int, ...] | None:
         return next((e for e, t in self.entity_types.items() if t == entity_type), None)
 
+    def server_feature(self, entity_type: str, feature_type: str) -> tuple[list[int], int] | None:
+        entity = self.entity(entity_type)
+        return next(
+            (
+                (f["entity"], f["feature"])
+                for f in self.features
+                if tuple(f["entity"]) == entity and f["type"] == feature_type and f["role"] == "server"
+            ),
+            None,
+        )
+
     def measurement(
         self, entity_type: str, scopes: tuple[str, ...], measurement_type: str | None = None
     ) -> tuple[float | None, str | None]:
@@ -368,10 +389,23 @@ class RemoteState:
 
     def dhw_setpoint(self) -> dict[str, Any] | None:
         entity = self.entity("DHWCircuit")
-        setpoints = self.items(entity, "setpointListData")
-        if not setpoints:
+        # the VR 940 also lists empty setpoints without a type: use the absolute DHW temperature one
+        description = next(
+            (
+                d
+                for d in self.items(entity, "setpointDescriptionListData")
+                if d.get("setpointType") == "valueAbsolute" and d.get("scopeType") == "dhwTemperature"
+            ),
+            None,
+        )
+        if description is None:
             return None
-        sp = setpoints[0]
+        sp = next(
+            (s for s in self.items(entity, "setpointListData") if s.get("setpointId") == description.get("setpointId")),
+            None,
+        )
+        if sp is None:
+            return None
         constraints = next(
             (c for c in self.items(entity, "setpointConstraintsListData") if c.get("setpointId") == sp.get("setpointId")),
             {},
@@ -418,3 +452,18 @@ class RemoteState:
     def raw(self) -> dict[str, Any]:
         """Everything received, for diagnostics."""
         return {f"{list(e)} {fn}": list(items.values()) for (e, fn), items in self._data.items()}
+
+
+def scaled_number(value: float) -> dict[str, int]:
+    if float(value).is_integer():
+        return {"number": int(value), "scale": 0}
+    return {"number": round(value * 10), "scale": -1}
+
+
+def setpoint_write(setpoint_id: int, value: float) -> dict[str, Any]:
+    return {"setpointData": [{"setpointId": setpoint_id, "value": scaled_number(value)}]}
+
+
+def overrun_write(overrun_id: int, status: str = "active") -> dict[str, Any]:
+    """'active' asks the heat pump to start the one-time DHW charge (spine-go HvacOverrunStatusType)."""
+    return {"hvacOverrunData": [{"overrunId": overrun_id, "overrunStatus": status}]}
