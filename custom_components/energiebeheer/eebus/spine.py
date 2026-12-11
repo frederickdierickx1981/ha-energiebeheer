@@ -170,6 +170,19 @@ class LocalDevice:
             )
         return {"useCaseInformation": list(info.values())}
 
+    def destination_list(self) -> dict[str, Any]:
+        return {
+            "nodeManagementDestinationData": [
+                {
+                    "deviceDescription": {
+                        "deviceAddress": {"device": self.address},
+                        "deviceType": "EnergyManagementSystem",
+                        "networkFeatureSet": "smart",
+                    }
+                }
+            ]
+        }
+
     def manufacturer_data(self) -> dict[str, Any]:
         return {
             "deviceName": f"{self.brand} {self.model}",
@@ -201,6 +214,7 @@ class LocalDevice:
             data = {
                 "nodeManagementDetailedDiscoveryData": self.detailed_discovery,
                 "nodeManagementUseCaseData": self.use_case_data,
+                "nodeManagementDestinationListData": self.destination_list,
                 "deviceClassificationManufacturerData": self.manufacturer_data,
             }.get(function or "")
             if data:

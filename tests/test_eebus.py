@@ -151,6 +151,9 @@ def test_spine_answers_vr940_discovery_read():
     data = from_eebus(json.loads(json.dumps(to_eebus(use_cases[0]))))["datagram"]["payload"]["cmd"][0]
     assert any("optimizationOfSelfConsumptionByHeatPumpCompressorFlexibility" in uc for uc in summarize_use_cases(data["nodeManagementUseCaseData"]))
 
+    dest = device.handle({"datagram": {**VR940_READ["datagram"], "payload": {"cmd": [{"nodeManagementDestinationListData": {}}]}}})
+    assert dest[0]["datagram"]["header"]["cmdClassifier"] == "reply"
+
     call = {"datagram": {**VR940_READ["datagram"], "payload": {"cmd": [{"nodeManagementSubscriptionRequestCall": {}}]}}}
     call["datagram"]["header"] = {**VR940_READ["datagram"]["header"], "cmdClassifier": "call"}
     assert device.handle(call)[0]["datagram"]["payload"]["cmd"][0] == {"resultData": {"errorNumber": 0}}

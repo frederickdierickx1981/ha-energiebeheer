@@ -29,6 +29,8 @@ PROTOCOL_ID = "ee1.0"
 HELLO_WAITING_MS = 60_000  # SHIP 13.4.4.1.3 T_hello_init
 CMI_TIMEOUT = 10.0  # SHIP 4.2
 ACCESS_TIMEOUT = 60.0  # SHIP 13.4.6.2.1
+READ_DELAY = 5.0  # s after the gateway's discovery, unless it reads our destination list sooner
+READ_RETRY = 60.0  # s, re-read the gateway's data
 
 # Connection states (sensor.eebus_status)
 STATE_DISCONNECTED = "niet_verbonden"
@@ -286,35 +288,56 @@ class EebusClient:
             self.remote_ship_id = conn.remote_ship_id
             self._set(STATE_CONNECTED, "")
             _LOGGER.info("EEBUS verbonden met %s (%s)", self.url, conn.remote_ship_id)
-            device = LocalDevice(self.local_address, "Energiebeheer", "HomeAssistant", self.local_ship_id[-8:])
-            requested = False
             try:
+                device = LocalDevice(self.local_address, "Energiebeheer", "HomeAssistant", self.local_ship_id[-8:])
+                requested = False
+                reads_due: float | None = None  # when to (re)send the stap-3 reads
                 while True:
-                    message = await conn.receive_spine()
-                    if message is None:
-                        continue
-                    self.datagrams_received += 1
-                    _LOGGER.debug("EEBUS SPINE ontvangen: %s", message)
-                    for answer in device.handle(message):
-                        _LOGGER.debug("EEBUS SPINE verstuurd: %s", answer)
-                        await conn.send_spine(answer)
-                    if self._store_reply(message) == "discovery":
-                        # stap 3: subscribe to and read every measurement, setpoint and HVAC feature
-                        for feature, functions in self.remote.readable_features():
-                            requests = [device.subscribe(feature["entity"], feature["feature"], feature["type"])]
-                            requests += [device.read_remote(fn, feature["entity"], feature["feature"]) for fn in functions]
-                            for request in requests:
+                    message = await conn.receive_spine(timeout=1.0)
+                    now = time.monotonic()
+                    if message is not None:
+                        self.datagrams_received += 1
+                        _LOGGER.debug("EEBUS SPINE ontvangen: %s", message)
+                        for answer in device.handle(message):
+                            _LOGGER.debug("EEBUS SPINE verstuurd: %s", answer)
+                            await conn.send_spine(answer)
+                        self._log_error_result(message)
+                        kind = self._store_reply(message)
+                        if kind == "discovery" and reads_due is None:
+                            # the gateway may not know our device yet: wait until it read our destination list
+                            reads_due = now + READ_DELAY
+                        if function_name(message.get("datagram", {})) == "nodeManagementDestinationListData" and reads_due:
+                            reads_due = min(reads_due, now + 0.5)
+                        if not requested and device.remote_address:
+                            requested = True
+                            self.remote_device = device.remote_address
+                            for function in ("nodeManagementDetailedDiscoveryData", "nodeManagementUseCaseData"):
+                                request = device.read(function)
                                 _LOGGER.debug("EEBUS SPINE verstuurd: %s", request)
                                 await conn.send_spine(request)
-                    if not requested and device.remote_address:
-                        requested = True
-                        self.remote_device = device.remote_address
-                        for function in ("nodeManagementDetailedDiscoveryData", "nodeManagementUseCaseData"):
-                            request = device.read(function)
-                            _LOGGER.debug("EEBUS SPINE verstuurd: %s", request)
-                            await conn.send_spine(request)
+                    if reads_due is not None and now >= reads_due:
+                        await self._request_data(conn, device)
+                        reads_due = now + READ_RETRY
             finally:
                 self.conn = None
+
+    async def _request_data(self, conn: ShipConnection, device: LocalDevice) -> None:
+        """Stap 3: subscribe to and read every measurement, setpoint and HVAC feature."""
+        for feature, functions in self.remote.readable_features():
+            requests = [device.subscribe(feature["entity"], feature["feature"], feature["type"])]
+            requests += [device.read_remote(fn, feature["entity"], feature["feature"]) for fn in functions]
+            for request in requests:
+                _LOGGER.debug("EEBUS SPINE verstuurd: %s", request)
+                await conn.send_spine(request)
+
+    @staticmethod
+    def _log_error_result(message: dict[str, Any]) -> None:
+        datagram = message.get("datagram", {})
+        if datagram.get("header", {}).get("cmdClassifier") != "result":
+            return
+        result = first_cmd(datagram).get("resultData", {})
+        if result.get("errorNumber"):
+            _LOGGER.info("EEBUS gateway weigert bericht %s: %s", datagram["header"].get("msgCounterReference"), result)
 
     def _store_reply(self, message: dict[str, Any]) -> str | None:
         """Keep what the gateway announces and sends; returns 'discovery' when its discovery came in."""
