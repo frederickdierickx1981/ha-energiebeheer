@@ -87,6 +87,25 @@ class LocalDevice:
     def read(self, function: str) -> dict[str, Any]:
         return self.datagram("read", {function: {}})
 
+    def read_remote(self, function: str, entity: list[int], feature: int) -> dict[str, Any]:
+        """Read from our CEM client feature to a server feature of the peer."""
+        return self.datagram("read", {function: {}}, source=(CEM_ENTITY, CEM_FEATURE), destination=(entity, feature))
+
+    def subscribe(self, entity: list[int], feature: int, feature_type: str) -> dict[str, Any]:
+        """Ask the peer to notify our CEM client feature of changes (nodeManagementSubscriptionRequestCall)."""
+        return self.datagram(
+            "call",
+            {
+                "nodeManagementSubscriptionRequestCall": {
+                    "subscriptionRequest": {
+                        "clientAddress": {"device": self.address, "entity": CEM_ENTITY, "feature": CEM_FEATURE},
+                        "serverAddress": {"device": self.remote_address, "entity": entity, "feature": feature},
+                        "serverFeatureType": feature_type,
+                    }
+                }
+            },
+        )
+
     def detailed_discovery(self) -> dict[str, Any]:
         return {
             "specificationVersionList": {"specificationVersion": [SPEC_VERSION]},
@@ -221,3 +240,167 @@ def summarize_use_cases(data: dict[str, Any]) -> list[str]:
                 + ("" if uc.get("useCaseAvailable", True) else " (niet beschikbaar)")
             )
     return result
+
+
+# --- remote data (fase 9, stap 3) -----------------------------------------------------------
+
+# Functions read per server feature type, descriptions before data (spine-go model/*.go).
+READS = {
+    "Measurement": ("measurementDescriptionListData", "measurementConstraintsListData", "measurementListData"),
+    "Setpoint": ("setpointDescriptionListData", "setpointConstraintsListData", "setpointListData"),
+    "HVAC": (
+        "hvacSystemFunctionDescriptionListData",
+        "hvacOperationModeDescriptionListData",
+        "hvacOverrunDescriptionListData",
+        "hvacSystemFunctionListData",
+        "hvacOverrunListData",
+    ),
+}
+
+# function -> (list key, id key)
+LIST_KEYS = {
+    "measurementDescriptionListData": ("measurementDescriptionData", "measurementId"),
+    "measurementConstraintsListData": ("measurementConstraintsData", "measurementId"),
+    "measurementListData": ("measurementData", "measurementId"),
+    "setpointDescriptionListData": ("setpointDescriptionData", "setpointId"),
+    "setpointConstraintsListData": ("setpointConstraintsData", "setpointId"),
+    "setpointListData": ("setpointData", "setpointId"),
+    "hvacSystemFunctionDescriptionListData": ("hvacSystemFunctionDescriptionData", "systemFunctionId"),
+    "hvacOperationModeDescriptionListData": ("hvacOperationModeDescriptionData", "operationModeId"),
+    "hvacOverrunDescriptionListData": ("hvacOverrunDescriptionData", "overrunId"),
+    "hvacSystemFunctionListData": ("hvacSystemFunctionData", "systemFunctionId"),
+    "hvacOverrunListData": ("hvacOverrunData", "overrunId"),
+}
+
+
+def scaled(value: Any) -> float | None:
+    """SPINE ScaledNumberType: number × 10^scale."""
+    if not isinstance(value, dict) or value.get("number") is None:
+        return None
+    return value["number"] * 10 ** value.get("scale", 0)
+
+
+class RemoteState:
+    """What the gateway announced and the latest data per (entity, function), merged by id."""
+
+    def __init__(self) -> None:
+        self.entity_types: dict[tuple[int, ...], str] = {}
+        self.features: list[dict[str, Any]] = []
+        self._data: dict[tuple[tuple[int, ...], str], dict[Any, dict[str, Any]]] = {}
+
+    def set_discovery(self, data: dict[str, Any]) -> None:
+        self.entity_types = {}
+        for e in as_list(data.get("entityInformation")):
+            d = e.get("description", {})
+            self.entity_types[tuple(as_list(d.get("entityAddress", {}).get("entity")))] = d.get("entityType")
+        self.features = []
+        for f in as_list(data.get("featureInformation")):
+            d = f.get("description", {})
+            addr = d.get("featureAddress", {})
+            self.features.append(
+                {
+                    "entity": list(as_list(addr.get("entity"))),
+                    "feature": addr.get("feature"),
+                    "type": d.get("featureType"),
+                    "role": d.get("role"),
+                    "functions": {fn.get("function") for fn in as_list(d.get("supportedFunction"))},
+                }
+            )
+
+    def readable_features(self) -> list[tuple[dict[str, Any], list[str]]]:
+        """Server features we read, with the functions they support (in READS order)."""
+        result = []
+        for f in self.features:
+            if f["role"] == "server" and f["type"] in READS:
+                functions = [fn for fn in READS[f["type"]] if fn in f["functions"]]
+                if functions:
+                    result.append((f, functions))
+        return result
+
+    def update(self, entity: list[int], function: str, data: dict[str, Any]) -> bool:
+        keys = LIST_KEYS.get(function)
+        if keys is None or not isinstance(data, dict):
+            return False
+        list_key, id_key = keys
+        store = self._data.setdefault((tuple(entity), function), {})
+        for item in as_list(data.get(list_key)):
+            if isinstance(item, dict):
+                store.setdefault(item.get(id_key), {}).update(item)
+        return True
+
+    def items(self, entity: tuple[int, ...] | None, function: str) -> list[dict[str, Any]]:
+        if entity is None:
+            return []
+        return list(self._data.get((entity, function), {}).values())
+
+    def entity(self, entity_type: str) -> tuple[int, ...] | None:
+        return next((e for e, t in self.entity_types.items() if t == entity_type), None)
+
+    def measurement(
+        self, entity_type: str, scopes: tuple[str, ...], measurement_type: str | None = None
+    ) -> tuple[float | None, str | None]:
+        entity = self.entity(entity_type)
+        descriptions = self.items(entity, "measurementDescriptionListData")
+        match = next((d for d in descriptions if d.get("scopeType") in scopes), None)
+        if match is None and measurement_type:
+            match = next((d for d in descriptions if d.get("measurementType") == measurement_type), None)
+        if match is None:
+            return None, None
+        data = next(
+            (m for m in self.items(entity, "measurementListData") if m.get("measurementId") == match.get("measurementId")),
+            None,
+        )
+        return (scaled(data.get("value")) if data else None), match.get("unit")
+
+    def dhw_setpoint(self) -> dict[str, Any] | None:
+        entity = self.entity("DHWCircuit")
+        setpoints = self.items(entity, "setpointListData")
+        if not setpoints:
+            return None
+        sp = setpoints[0]
+        constraints = next(
+            (c for c in self.items(entity, "setpointConstraintsListData") if c.get("setpointId") == sp.get("setpointId")),
+            {},
+        )
+        return {
+            "id": sp.get("setpointId"),
+            "value": scaled(sp.get("value")),
+            "min": scaled(constraints.get("setpointRangeMin")),
+            "max": scaled(constraints.get("setpointRangeMax")),
+            "step": scaled(constraints.get("setpointStepSize")),
+            "changeable": sp.get("isSetpointChangeable"),
+        }
+
+    def dhw_mode(self) -> str | None:
+        entity = self.entity("DHWCircuit")
+        modes = {
+            m.get("operationModeId"): m.get("operationModeType")
+            for m in self.items(entity, "hvacOperationModeDescriptionListData")
+        }
+        functions = self.items(entity, "hvacSystemFunctionListData")
+        if not functions:
+            return None
+        return modes.get(functions[0].get("currentOperationModeId"))
+
+    def dhw_overrun(self) -> dict[str, Any] | None:
+        """The one-time DHW charge ('oneTimeDhw' overrun) and its status."""
+        entity = self.entity("DHWCircuit")
+        description = next(
+            (d for d in self.items(entity, "hvacOverrunDescriptionListData") if d.get("overrunType") == "oneTimeDhw"),
+            None,
+        )
+        if description is None:
+            return None
+        data = next(
+            (o for o in self.items(entity, "hvacOverrunListData") if o.get("overrunId") == description.get("overrunId")),
+            {},
+        )
+        return {
+            "id": description.get("overrunId"),
+            "status": data.get("overrunStatus"),
+            "changeable": description.get("isOverrunStatusChangeable"),
+        }
+
+    def raw(self) -> dict[str, Any]:
+        """Everything received, for diagnostics."""
+        return {f"{list(e)} {fn}": list(items.values()) for (e, fn), items in self._data.items()}

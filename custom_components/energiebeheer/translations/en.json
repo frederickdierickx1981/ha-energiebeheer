@@ -97,6 +97,12 @@
   },
   "entity": {
     "sensor": {
+      "warmtepomp_vermogen": { "name": "Heat pump power" },
+      "warmtepomp_energie": { "name": "Heat pump energy" },
+      "sww_temperatuur": { "name": "Hot water temperature" },
+      "sww_doeltemperatuur": { "name": "Hot water target temperature" },
+      "sww_lading": { "name": "Hot water charge" },
+      "vaillant_buitentemperatuur": { "name": "Outdoor temperature" },
       "eebus_status": {
         "name": "EEBUS status",
         "state": {

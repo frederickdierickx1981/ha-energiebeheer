@@ -7,7 +7,7 @@ import pytest
 
 from eebus.cert import create_certificate, is_valid_ski, ski_from_pem, ssl_context
 from eebus.eebusjson import from_eebus, to_eebus
-from eebus.spine import LocalDevice, summarize_discovery, summarize_use_cases
+from eebus.spine import LocalDevice, RemoteState, summarize_discovery, summarize_use_cases
 from eebus.ship import (
     PATH,
     STATE_CONNECTED,
@@ -154,3 +154,57 @@ def test_spine_answers_vr940_discovery_read():
     call = {"datagram": {**VR940_READ["datagram"], "payload": {"cmd": [{"nodeManagementSubscriptionRequestCall": {}}]}}}
     call["datagram"]["header"] = {**VR940_READ["datagram"]["header"], "cmdClassifier": "call"}
     assert device.handle(call)[0]["datagram"]["payload"]["cmd"][0] == {"resultData": {"errorNumber": 0}}
+
+
+def test_remote_state_values():
+    remote = RemoteState()
+    remote.set_discovery(
+        {
+            "entityInformation": [
+                {"description": {"entityAddress": {"entity": [1]}, "entityType": "HeatPumpAppliance"}},
+                {"description": {"entityAddress": {"entity": [4]}, "entityType": "DHWCircuit"}},
+            ],
+            "featureInformation": [
+                {"description": {"featureAddress": {"entity": [4], "feature": 18}, "featureType": "Setpoint", "role": "server",
+                                 "supportedFunction": [{"function": "setpointListData"}, {"function": "setpointDescriptionListData"}]}},
+                {"description": {"featureAddress": {"entity": [1], "feature": 1001}, "featureType": "Generic", "role": "client"}},
+            ],
+        }
+    )
+    ((feature, functions),) = remote.readable_features()
+    assert (feature["entity"], feature["feature"]) == ([4], 18)
+    assert functions == ["setpointDescriptionListData", "setpointListData"]
+
+    remote.update([1], "measurementDescriptionListData", {"measurementDescriptionData": [
+        {"measurementId": 1, "measurementType": "power", "unit": "W", "scopeType": "acPowerTotal"},
+        {"measurementId": 2, "measurementType": "energy", "unit": "Wh", "scopeType": "acEnergyConsumed"},
+    ]})
+    remote.update([1], "measurementListData", {"measurementData": [
+        {"measurementId": 1, "value": {"number": 1234, "scale": 0}},
+        {"measurementId": 2, "value": {"number": 56789, "scale": 1}},
+    ]})
+    # a notify with only one item updates that item and keeps the other
+    remote.update([1], "measurementListData", {"measurementData": {"measurementId": 1, "value": {"number": 15, "scale": 2}}})
+    assert remote.measurement("HeatPumpAppliance", ("acPowerTotal",), "power") == (1500, "W")
+    assert remote.measurement("HeatPumpAppliance", ("acEnergyConsumed",), "energy") == (567890, "Wh")
+
+    remote.update([4], "setpointListData", {"setpointData": [{"setpointId": 3, "value": {"number": 50}, "isSetpointChangeable": True}]})
+    remote.update([4], "setpointConstraintsListData", {"setpointConstraintsData": [
+        {"setpointId": 3, "setpointRangeMin": {"number": 35}, "setpointRangeMax": {"number": 70}}]})
+    assert remote.dhw_setpoint() == {"id": 3, "value": 50, "min": 35, "max": 70, "step": None, "changeable": True}
+
+    remote.update([4], "hvacOverrunDescriptionListData", {"hvacOverrunDescriptionData": [
+        {"overrunId": 1, "overrunType": "oneTimeDhw", "isOverrunStatusChangeable": True}]})
+    remote.update([4], "hvacOverrunListData", {"hvacOverrunData": [{"overrunId": 1, "overrunStatus": "inactive"}]})
+    assert remote.dhw_overrun() == {"id": 1, "status": "inactive", "changeable": True}
+
+
+def test_subscribe_request():
+    device = LocalDevice("d:_n:eb", "b", "m", "s")
+    device.handle(VR940_READ)
+    header, cmd = (lambda d: (d["header"], d["payload"]["cmd"][0]))(device.subscribe([4], 18, "Setpoint")["datagram"])
+    assert header["cmdClassifier"] == "call"
+    assert header["addressDestination"]["feature"] == 0
+    request = cmd["nodeManagementSubscriptionRequestCall"]["subscriptionRequest"]
+    assert request["serverAddress"] == {"device": "d:_i:42332_21264300203000000933225116N6_2", "entity": [4], "feature": 18}
+    assert request["clientAddress"] == {"device": "d:_n:eb", "entity": [1], "feature": 1}

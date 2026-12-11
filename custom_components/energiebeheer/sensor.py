@@ -13,12 +13,13 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.const import (
+    EntityCategory,
     UnitOfElectricCurrent,
     UnitOfEnergy,
     UnitOfPower,
+    UnitOfTemperature,
     UnitOfTime,
 )
-from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import StateType
@@ -30,6 +31,7 @@ from .const import DISHWASHER_HOURS, NIKO_STATES, SOURCE_AMTRON, SOURCE_APS, SOU
 from .coordinator import EnergiebeheerCoordinator, EnergyData
 from .devices.amtron import STATES as AMTRON_STATES
 from .eebus.ship import STATES as EEBUS_STATES
+from .eebus.spine import RemoteState
 from .eebus_link import EebusLink
 from .entity import device_info
 from .logic.charge import REASONS
@@ -456,6 +458,7 @@ async def async_setup_entry(
     )
     if coordinator.eebus is not None:
         async_add_entities([EebusStatusSensor(coordinator.eebus, entry)])
+        async_add_entities(EebusValueSensor(coordinator.eebus, entry, desc) for desc in EEBUS_SENSORS)
 
 
 class EbSensor(CoordinatorEntity[EnergiebeheerCoordinator], SensorEntity):
@@ -502,7 +505,7 @@ class EebusStatusSensor(SensorEntity):
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_options = EEBUS_STATES
     _attr_entity_category = EntityCategory.DIAGNOSTIC
-    _unrecorded_attributes = frozenset({"gateway_features", "gateway_entiteiten", "gateway_use_cases"})
+    _unrecorded_attributes = frozenset({"gateway_features", "gateway_entiteiten", "gateway_use_cases", "gateway_data"})
 
     def __init__(self, link: EebusLink, entry: EnergiebeheerConfigEntry) -> None:
         self._link = link
@@ -533,4 +536,116 @@ class EebusStatusSensor(SensorEntity):
             "gateway_entiteiten": discovery.get("entities"),
             "gateway_features": discovery.get("features"),
             "gateway_use_cases": client.remote_use_cases if client else None,
+            "gateway_data": client.remote.raw() if client else None,
         }
+
+
+def _kwh(value: float | None, unit: str | None) -> float | None:
+    if value is None:
+        return None
+    return value / 1000 if unit == "Wh" else value
+
+
+@dataclass(frozen=True, kw_only=True)
+class EebusSensorDescription(SensorEntityDescription):
+    value_fn: Callable[[RemoteState], StateType]
+    attrs_fn: Callable[[RemoteState], dict[str, Any]] | None = None
+
+
+def _setpoint_attrs(r: RemoteState) -> dict[str, Any]:
+    sp = r.dhw_setpoint() or {}
+    return {"min": sp.get("min"), "max": sp.get("max"), "stap": sp.get("step"), "instelbaar": sp.get("changeable")}
+
+
+def _overrun_attrs(r: RemoteState) -> dict[str, Any]:
+    o = r.dhw_overrun() or {}
+    return {"modus": r.dhw_mode(), "lading_aanvraagbaar": o.get("changeable")}
+
+
+# 5.7 / WP-08: read over EEBUS (fase 9, stap 3)
+EEBUS_SENSORS: tuple[EebusSensorDescription, ...] = (
+    EebusSensorDescription(
+        key="warmtepomp_vermogen",
+        translation_key="warmtepomp_vermogen",
+        native_unit_of_measurement=UnitOfPower.WATT,
+        device_class=SensorDeviceClass.POWER,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        value_fn=lambda r: r.measurement("HeatPumpAppliance", ("acPowerTotal",), "power")[0],
+    ),
+    EebusSensorDescription(
+        key="warmtepomp_energie",
+        translation_key="warmtepomp_energie",
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        device_class=SensorDeviceClass.ENERGY,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        suggested_display_precision=2,
+        value_fn=lambda r: _kwh(*r.measurement("HeatPumpAppliance", ("acEnergyConsumed",), "energy")),
+    ),
+    EebusSensorDescription(
+        key="sww_temperatuur",
+        translation_key="sww_temperatuur",
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+        value_fn=lambda r: r.measurement("DHWCircuit", ("dhwTemperature",), "temperature")[0],
+    ),
+    EebusSensorDescription(
+        key="sww_doeltemperatuur",
+        translation_key="sww_doeltemperatuur",
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        device_class=SensorDeviceClass.TEMPERATURE,
+        suggested_display_precision=1,
+        value_fn=lambda r: (r.dhw_setpoint() or {}).get("value"),
+        attrs_fn=_setpoint_attrs,
+    ),
+    EebusSensorDescription(
+        key="sww_lading",
+        translation_key="sww_lading",
+        value_fn=lambda r: (r.dhw_overrun() or {}).get("status"),
+        attrs_fn=_overrun_attrs,
+    ),
+    EebusSensorDescription(
+        key="vaillant_buitentemperatuur",
+        translation_key="vaillant_buitentemperatuur",
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+        value_fn=lambda r: r.measurement("TemperatureSensor", ("outsideAirTemperature",), "temperature")[0],
+    ),
+)
+
+
+class EebusValueSensor(SensorEntity):
+    """A value the Vaillant gateway reports over EEBUS; unavailable while not connected."""
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+    entity_description: EebusSensorDescription
+
+    def __init__(self, link: EebusLink, entry: EnergiebeheerConfigEntry, description: EebusSensorDescription) -> None:
+        self._link = link
+        self.entity_description = description
+        self.entity_id = f"sensor.{description.key}"
+        self._attr_unique_id = f"{entry.entry_id}_{description.key}"
+        self._attr_device_info = device_info(entry, SOURCE_VAILLANT)
+
+    async def async_added_to_hass(self) -> None:
+        self.async_on_remove(self._link.add_listener(self.async_write_ha_state))
+
+    @property
+    def available(self) -> bool:
+        client = self._link.client
+        return client is not None and client.conn is not None
+
+    @property
+    def native_value(self) -> StateType:
+        return self.entity_description.value_fn(self._link.client.remote) if self._link.client else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        if self.entity_description.attrs_fn is None or self._link.client is None:
+            return None
+        return self.entity_description.attrs_fn(self._link.client.remote)
