@@ -76,7 +76,6 @@ def _sww_attrs(d: EnergyData) -> dict[str, Any]:
         "doel": p.next_target,
         "nacht_overgeslagen": p.night_skipped,
         "zon_morgen_kwh": round(p.solar_tomorrow_kwh, 1) if p.solar_tomorrow_kwh is not None else None,
-        "legionella_nodig": p.legionella_due,
     }
 
 

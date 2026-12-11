@@ -1,4 +1,4 @@
-"""Warm water planning (5.8): night charge on the cheapest hour, solar charge on surplus, safety and legionella."""
+"""Warm water planning (5.8): night charge on the cheapest hour, solar charge on surplus and a safety minimum."""
 
 from __future__ import annotations
 
@@ -27,8 +27,6 @@ SKIP_SOLAR_KWH = 5.0  # forecast surplus tomorrow that makes the night charge un
 SKIP_MARGIN = 3.0  # ... if the cylinder is still at least min + this
 WARM_MARGIN = 2.0  # no charge needed within this of the target
 COOLDOWN = timedelta(minutes=30)
-LEGIONELLA_TEMP = 60.0
-LEGIONELLA_EVERY = timedelta(days=7)
 
 _DAYS = ("ma", "di", "wo", "do", "vr", "za", "zo")
 
@@ -48,7 +46,6 @@ class SwwState:
 
     last_night: str | None = None  # date the last served night ended
     last_solar: str | None = None  # local date of the last solar charge
-    last_hot: datetime | None = None  # last time the cylinder was at >= 60 °C
     last_start: datetime | None = None
     current_kind: str | None = None
     current_target: float | None = None
@@ -58,7 +55,6 @@ class SwwState:
         return {
             "last_night": self.last_night,
             "last_solar": self.last_solar,
-            "last_hot": self.last_hot.isoformat() if self.last_hot else None,
             "last_start": self.last_start.isoformat() if self.last_start else None,
             "current_kind": self.current_kind,
             "current_target": self.current_target,
@@ -67,7 +63,6 @@ class SwwState:
     def restore(self, data: dict[str, Any]) -> None:
         self.last_night = data.get("last_night")
         self.last_solar = data.get("last_solar")
-        self.last_hot = datetime.fromisoformat(data["last_hot"]) if data.get("last_hot") else None
         self.last_start = datetime.fromisoformat(data["last_start"]) if data.get("last_start") else None
         self.current_kind = data.get("current_kind")
         self.current_target = data.get("current_target")
@@ -105,7 +100,6 @@ class SwwPlan:
     next_target: float | None = None
     night_skipped: bool = False
     solar_tomorrow_kwh: float | None = None
-    legionella_due: bool = False
     summary: str = ""
     lines: list[str] = field(default_factory=list)
 
@@ -152,16 +146,13 @@ def plan_sww(inp: SwwInput, state: SwwState) -> SwwPlan:
     plan = SwwPlan()
     temp = inp.temp
 
-    if temp is not None and temp >= LEGIONELLA_TEMP:
-        state.last_hot = now
-    plan.legionella_due = state.last_hot is None or now - state.last_hot >= LEGIONELLA_EVERY
     if inp.surplus_w is not None and inp.surplus_w >= inp.threshold_w:
         state.surplus_since = state.surplus_since or now
     else:
         state.surplus_since = None
 
     night_start, night_end, night_key = night_window(now, tz)
-    night_target = max(inp.default_temp, LEGIONELLA_TEMP) if plan.legionella_due else inp.default_temp
+    night_target = inp.default_temp
     day_start = night_end
     day_end = datetime.combine(night_end.date(), NIGHT_START, tz)
     plan.solar_tomorrow_kwh = solar_surplus_kwh(inp.quarters, day_start, day_end)
@@ -178,7 +169,6 @@ def plan_sww(inp: SwwInput, state: SwwState) -> SwwPlan:
         night_line = f"**Nacht**: niet nodig, boiler {temp_txt} (doel {_num(night_target)} °C)."
     elif (
         inp.strategy == SWW_ADAPTIVE
-        and not plan.legionella_due
         and plan.solar_tomorrow_kwh is not None
         and plan.solar_tomorrow_kwh >= SKIP_SOLAR_KWH
         and temp is not None
@@ -199,8 +189,7 @@ def plan_sww(inp: SwwInput, state: SwwState) -> SwwPlan:
             how = "goedkoopste uur van de nacht"
         if start is not None:
             plan.next_start, plan.next_target = start, night_target
-            extra = ", legionellalading" if night_target > inp.default_temp else ""
-            night_line = f"**Nacht**: {_fmt(start, tz)} naar {_num(night_target)} °C ({how}{extra})."
+            night_line = f"**Nacht**: {_fmt(start, tz)} naar {_num(night_target)} °C ({how})."
         else:
             night_line = "**Nacht**: geen geschikt uur meer deze nacht."
 
@@ -220,8 +209,6 @@ def plan_sww(inp: SwwInput, state: SwwState) -> SwwPlan:
 
     safety_line = f"**Veiligheid**: onder {_num(inp.min_temp)} °C meteen opwarmen naar {_num(inp.default_temp)} °C."
     plan.lines = [night_line, solar_line, safety_line]
-    if plan.legionella_due:
-        plan.lines.append("**Legionella**: al 7 dagen niet ≥ 60 °C, de volgende lading gaat naar minstens 60 °C.")
 
     # --- what to do now ---
     cooling_down = state.last_start is not None and now - state.last_start < COOLDOWN
@@ -241,8 +228,7 @@ def plan_sww(inp: SwwInput, state: SwwState) -> SwwPlan:
             and temp is not None
             and temp <= inp.solar_temp - SOLAR_MARGIN
         ):
-            target = max(inp.solar_temp, LEGIONELLA_TEMP) if plan.legionella_due else inp.solar_temp
-            plan.start_kind, plan.start_target = KIND_SOLAR, target
+            plan.start_kind, plan.start_target = KIND_SOLAR, inp.solar_temp
         elif plan.next_start is not None and plan.next_start <= now < plan.next_start + timedelta(hours=1):
             plan.start_kind, plan.start_target = KIND_NIGHT, plan.next_target
     if plan.start_kind:
