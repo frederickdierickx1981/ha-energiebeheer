@@ -70,12 +70,27 @@ def _sww_attrs(d: EnergyData) -> dict[str, Any]:
     p = d.sww
     if p is None:
         return {}
+
+    def run(r: Any) -> dict[str, Any] | None:
+        if r is None:
+            return None
+        return {
+            "start": r.start.isoformat(),
+            "kost_ct_per_kwh_warmte": round(r.cost * 100, 2),
+            "prijs_ct_per_kwh": round(r.price * 100, 2),
+            "cop": round(r.cop, 2),
+            "buiten": r.outdoor,
+            "zon": r.solar,
+        }
+
     return {
         "samenvatting": p.summary,
         "tekst": p.text,
         "doel": p.next_target,
-        "nacht_overgeslagen": p.night_skipped,
-        "zon_morgen_kwh": round(p.solar_tomorrow_kwh, 1) if p.solar_tomorrow_kwh is not None else None,
+        "gekozen": run(p.chosen),
+        "beste_nacht": run(p.best_night),
+        "beste_dag": run(p.best_day),
+        "cop_nu": round(p.cop_now, 2) if p.cop_now is not None else None,
     }
 
 

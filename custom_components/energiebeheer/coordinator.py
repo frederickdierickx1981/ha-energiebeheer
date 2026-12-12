@@ -141,7 +141,7 @@ from .logic.prices import (
     slot_at,
 )
 from .logic.solar import Calibration, PvArray, forecast_quarters
-from .logic.sww import KIND_MANUAL, SWW_ADAPTIVE, SwwInput, SwwPlan, SwwState, plan_sww
+from .logic.sww import KIND_MANUAL, SWW_ADAPTIVE, SwwInput, SwwPlan, SwwSlot, SwwState, plan_sww
 from .modbus import ModbusError, ModbusTcpClient
 
 _LOGGER = logging.getLogger(__name__)
@@ -311,6 +311,7 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
         self.calibration = Calibration()
         self._weather: str | None = cfg.get(CONF_WEATHER) or None
         self._pv_raw: dict[datetime, dict[str, float]] = {}
+        self._outdoor_fc: dict[datetime, float] = {}  # forecast °C per hour (UTC)
         self._forecast_fetched: datetime | None = None
         self._forecast_task: asyncio.Task | None = None
         self._last_cycle: datetime | None = None
@@ -776,8 +777,15 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
             self.arrays, forecast, forecast[0][0], self.hass.config.latitude, self.hass.config.longitude
         )
         self._pv_raw.update(quarters)
+        for item in items:
+            start = dt_util.parse_datetime(str(item.get("datetime")))
+            if start is not None and isinstance(item.get("temperature"), (int, float)):
+                self._outdoor_fc[dt_util.as_utc(start).replace(minute=0, second=0, microsecond=0)] = float(
+                    item["temperature"]
+                )
         keep_from = dt_util.start_of_local_day() - timedelta(days=1)
         self._pv_raw = {t: v for t, v in self._pv_raw.items() if t >= keep_from}
+        self._outdoor_fc = {t: v for t, v in self._outdoor_fc.items() if t >= keep_from}
 
     def _pv_raw_total(self, t: datetime) -> float | None:
         values = self._pv_raw.get(quarter_start(t))
@@ -1066,6 +1074,30 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
         self.sww_state.started(kind, target, dt_util.utcnow(), dt_util.get_default_time_zone())
         self._save_now()
 
+    def _sww_slots(self, now: datetime) -> list[SwwSlot]:
+        tariffs = self.settings.tariffs
+        k = self.calibration.factor(dt_util.as_local(now).date())
+        first = quarter_start(now)
+        out: list[SwwSlot] = []
+        for slot in self._slots:
+            price, injection = consumption_price(slot, tariffs), injection_price(slot, tariffs)
+            t = slot.start
+            while t < slot.end:
+                if t >= first:
+                    hour = dt_util.as_utc(t).replace(minute=0, second=0, microsecond=0)
+                    out.append(
+                        SwwSlot(
+                            t,
+                            price,
+                            injection,
+                            (self._pv_raw_total(t) or 0.0) * k,
+                            self.house.expected(t),
+                            self._outdoor_fc.get(hour),
+                        )
+                    )
+                t += QUARTER
+        return out
+
     async def _sww_control(self, now: datetime, p_surplus: float | None) -> SwwPlan | None:
         link = self.eebus
         if link is None or link.client is None or link.client.conn is None or not self.controls_ready:
@@ -1074,6 +1106,14 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
         status = (remote.dhw_overrun() or {}).get("status")
         charging = status in ("active", "running")
         s = self.settings
+        temp = remote.measurement("DHWCircuit", ("dhwTemperature",), "temperature")[0]
+        outdoor = remote.measurement("TemperatureSensor", ("outsideAirTemperature",), "temperature")[0]
+        power = remote.measurement("HeatPumpAppliance", ("acPowerTotal",), "power")[0]
+        if (measured := self.sww_state.meter.update(now, charging, temp, power, outdoor)) is not None:
+            cop, heat, used, t_out = measured
+            self.sww_state.cop.add(now, t_out, cop, heat, used)
+            _LOGGER.info("Warm water: COP %.2f (%.2f kWh warmte / %.2f kWh stroom, %s °C)", cop, heat, used, t_out)
+            self._save_now()
         if not charging and self.sww_state.current_kind is not None and self.sww_state.last_start is not None:
             if now - self.sww_state.last_start > timedelta(minutes=2):
                 await self._sww_restore_setpoint(s.sww_default_temp)
@@ -1082,14 +1122,15 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
                 now=now,
                 tz=dt_util.get_default_time_zone(),
                 strategy=s.sww_strategy,
-                temp=remote.measurement("DHWCircuit", ("dhwTemperature",), "temperature")[0],
+                temp=temp,
                 charging=charging,
                 default_temp=s.sww_default_temp,
                 solar_temp=s.sww_solar_temp,
                 min_temp=s.sww_min_temp,
                 threshold_w=s.sww_solar_threshold_kw * 1000,
                 surplus_w=p_surplus,
-                quarters=self._quarters(now),
+                slots=self._sww_slots(now),
+                outdoor_now=outdoor,
             ),
             self.sww_state,
         )
