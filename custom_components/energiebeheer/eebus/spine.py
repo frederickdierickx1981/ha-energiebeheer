@@ -312,24 +312,35 @@ class RemoteState:
         self.features: list[dict[str, Any]] = []
         self._data: dict[tuple[tuple[int, ...], str], dict[Any, dict[str, Any]]] = {}
 
-    def set_discovery(self, data: dict[str, Any]) -> None:
-        self.entity_types = {}
+    def set_discovery(self, data: dict[str, Any], merge: bool = False) -> bool:
+        """A full discovery replaces what we know; a notify (merge) adds to it. Returns True on a change."""
+        def snapshot() -> tuple[dict[tuple[int, ...], str], set[tuple[Any, ...]]]:
+            return dict(self.entity_types), {
+                (tuple(f["entity"]), f["feature"], f["type"], f["role"], frozenset(f["functions"])) for f in self.features
+            }
+
+        before = snapshot()
+        if not merge:
+            self.entity_types = {}
+            self.features = []
         for e in as_list(data.get("entityInformation")):
             d = e.get("description", {})
             self.entity_types[tuple(as_list(d.get("entityAddress", {}).get("entity")))] = d.get("entityType")
-        self.features = []
         for f in as_list(data.get("featureInformation")):
             d = f.get("description", {})
             addr = d.get("featureAddress", {})
+            entity, number = list(as_list(addr.get("entity"))), addr.get("feature")
+            self.features = [x for x in self.features if (x["entity"], x["feature"]) != (entity, number)]
             self.features.append(
                 {
-                    "entity": list(as_list(addr.get("entity"))),
-                    "feature": addr.get("feature"),
+                    "entity": entity,
+                    "feature": number,
                     "type": d.get("featureType"),
                     "role": d.get("role"),
                     "functions": {fn.get("function") for fn in as_list(d.get("supportedFunction"))},
                 }
             )
+        return before != snapshot()
 
     def readable_features(self) -> list[tuple[dict[str, Any], list[str]]]:
         """Server features we read, with the functions they support (in READS order)."""

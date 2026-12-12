@@ -250,6 +250,7 @@ class EebusClient:
         self.remote_use_cases: list[str] | None = None
         self.remote = RemoteState()
         self.device: LocalDevice | None = None
+        self._discovered = False
         self._pending: dict[int, asyncio.Future[dict[str, Any]]] = {}
 
     def _set(self, state: str, error: str | None = None) -> None:
@@ -303,6 +304,7 @@ class EebusClient:
             try:
                 device = LocalDevice(self.local_address, "Energiebeheer", "HomeAssistant", self.local_ship_id[-8:])
                 self.device = device
+                self._discovered = False
                 requested = False
                 reads_due: float | None = None  # when to (re)send the stap-3 reads
                 while True:
@@ -317,9 +319,10 @@ class EebusClient:
                         self._log_error_result(message)
                         self._resolve_result(message)
                         kind = self._store_reply(message)
-                        if kind == "discovery" and reads_due is None:
-                            # the gateway may not know our device yet: wait until it read our destination list
-                            reads_due = now + READ_DELAY
+                        if kind == "discovery":
+                            # first time: the gateway may not know our device yet, wait until it read our
+                            # destination list; later: read the newly announced parts soon
+                            reads_due = now + READ_DELAY if reads_due is None else min(reads_due, now + 2)
                         if function_name(message.get("datagram", {})) == "nodeManagementDestinationListData" and reads_due:
                             reads_due = min(reads_due, now + 0.5)
                         if not requested and device.remote_address:
@@ -340,7 +343,10 @@ class EebusClient:
                         future.set_exception(ShipError("verbinding verbroken"))
 
     async def _request_data(self, conn: ShipConnection, device: LocalDevice) -> None:
-        """Stap 3: subscribe to and read every measurement, setpoint and HVAC feature."""
+        """Stap 3: subscribe to and read every measurement, setpoint and HVAC feature; re-read the discovery."""
+        request = device.read("nodeManagementDetailedDiscoveryData")
+        _LOGGER.debug("EEBUS SPINE verstuurd: %s", request)
+        await conn.send_spine(request)
         for feature, functions in self.remote.readable_features():
             requests = [device.subscribe(feature["entity"], feature["feature"], feature["type"])]
             requests += [device.read_remote(fn, feature["entity"], feature["feature"]) for fn in functions]
@@ -414,11 +420,24 @@ class EebusClient:
         if not isinstance(data, dict):
             return None
         kind = None
-        if function == "nodeManagementDetailedDiscoveryData" and data.get("deviceInformation"):
-            self.remote_discovery = summarize_discovery(data)
-            self.remote.set_discovery(data)
-            kind = "discovery"
-            _LOGGER.info("EEBUS gateway kondigt aan (%s): %s", function, data)
+        if function == "nodeManagementDetailedDiscoveryData":
+            # the VR 940 announces its eBUS parts (DHW circuit, zones) later, as a notify with only the additions
+            # replace only on the first full discovery of a connection (entity numbers may change between
+            # connections); afterwards only add, so an incomplete answer never wipes what we know
+            merge = self._discovered or header.get("cmdClassifier") == "notify" or not data.get("deviceInformation")
+            self._discovered = True
+            if self.remote.set_discovery(data, merge=merge):
+                kind = "discovery"
+                _LOGGER.info("EEBUS gateway kondigt aan (%s, %s): %s", function, header.get("cmdClassifier"), data)
+            self.remote_discovery = {
+                "device_type": (self.remote_discovery or {}).get("device_type")
+                or summarize_discovery(data).get("device_type"),
+                "entities": [f"{list(e)} {t}" for e, t in self.remote.entity_types.items()],
+                "features": [
+                    f"{f['entity']}/{f['feature']} {f['type']} [{f['role']}] {','.join(sorted(f['functions'] - {None}))}"
+                    for f in self.remote.features
+                ],
+            }
         elif function == "nodeManagementUseCaseData":
             self.remote_use_cases = summarize_use_cases(data)
             kind = "use_cases"

@@ -283,3 +283,34 @@ async def test_write_refused_by_gateway():
     with pytest.raises(ShipError, match="weigert"):
         await asyncio.gather(client.start_dhw_charge(), _answer(client, conn, 7))
     assert client._pending == {}
+
+
+def _discovery(entities: list[tuple[list[int], str]], with_device: bool = True) -> dict:
+    data = {
+        "entityInformation": [{"description": {"entityAddress": {"entity": e}, "entityType": t}} for e, t in entities],
+        "featureInformation": [
+            {"description": {"featureAddress": {"entity": e, "feature": 9}, "featureType": "HVAC", "role": "server"}}
+            for e, _ in entities
+        ],
+    }
+    if with_device:
+        data["deviceInformation"] = {"description": {"deviceType": "Generic"}}
+    return data
+
+
+def _discovery_message(data: dict, classifier: str) -> dict:
+    return {"datagram": {"header": {"cmdClassifier": classifier}, "payload": {"cmd": [{"nodeManagementDetailedDiscoveryData": data}]}}}
+
+
+def test_discovery_after_gateway_restart_is_completed_by_later_announcements():
+    client = EebusClient(None, "gw", 4711, "33" * 20, None, "Energiebeheer-HomeAssistant-b81a0bf5", lambda: None)
+    # first answer after the gateway restarted: no DHW circuit yet
+    assert client._store_reply(_discovery_message(_discovery([([3], "HeatPumpAppliance")]), "reply")) == "discovery"
+    assert client.remote.entity("DHWCircuit") is None
+    # the eBUS parts come later as a notify with only the additions
+    client._store_reply(_discovery_message(_discovery([([4], "DHWCircuit")], with_device=False), "notify"))
+    assert client.remote.entity("DHWCircuit") == (4,)
+    assert client.remote.server_feature("DHWCircuit", "HVAC") == ([4], 9)
+    # a later, again incomplete full answer does not wipe it; an unchanged one is no news
+    assert client._store_reply(_discovery_message(_discovery([([3], "HeatPumpAppliance")]), "reply")) is None
+    assert client.remote.entity("DHWCircuit") == (4,)
