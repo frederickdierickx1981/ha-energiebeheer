@@ -40,6 +40,7 @@ CMI_TIMEOUT = 10.0  # SHIP 4.2
 ACCESS_TIMEOUT = 60.0  # SHIP 13.4.6.2.1
 READ_DELAY = 5.0  # s after the gateway's discovery, unless it reads our destination list sooner
 READ_RETRY = 60.0  # s, re-read the gateway's data
+STALE_TIMEOUT = 180.0  # s without any message from the gateway: the connection hangs, reconnect
 WRITE_TIMEOUT = 10.0  # s, wait for the gateway's result on a write
 
 # Connection states (sensor.eebus_status)
@@ -307,9 +308,15 @@ class EebusClient:
                 self._discovered = False
                 requested = False
                 reads_due: float | None = None  # when to (re)send the stap-3 reads
+                last_rx = time.monotonic()
                 while True:
                     message = await conn.receive_spine(timeout=1.0)
                     now = time.monotonic()
+                    if message is not None:
+                        last_rx = now
+                    elif now - last_rx > STALE_TIMEOUT:
+                        _LOGGER.warning("EEBUS: %d s geen bericht van de gateway, opnieuw verbinden", STALE_TIMEOUT)
+                        raise ShipError("gateway antwoordt niet meer")
                     if message is not None:
                         self.datagrams_received += 1
                         _LOGGER.debug("EEBUS SPINE ontvangen: %s", message)

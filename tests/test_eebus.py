@@ -38,7 +38,7 @@ def test_ski():
     assert not is_valid_ski("334ad0")
 
 
-async def _gateway(trusted_after_pending: bool):
+async def _gateway(trusted_after_pending: bool, silent: bool = False):
     """A SHIP server that answers 'pending' first, like the VR 940 before 'Vertrouwen'."""
     cert, key = create_certificate("gateway")
 
@@ -57,6 +57,8 @@ async def _gateway(trusted_after_pending: bool):
         await conn._protocol()
         await conn._pin_and_access()
         await conn.send_spine({"datagram": {"header": {"msgCounter": 1}}})
+        if silent:  # connection stays open, but the gateway says nothing more
+            await asyncio.sleep(3)
         await conn.receive_spine(timeout=5)
         return ws
 
@@ -94,6 +96,22 @@ async def test_client_waits_for_trust_then_connects():
         await _until(lambda: client.datagrams_received == 1)
         assert states[:3] == ["verbinden", STATE_WAIT_TRUST, STATE_CONNECTED]
         assert client.remote_ship_id == "vr940-test"
+    finally:
+        task.cancel()
+        await session.close()
+        await runner.cleanup()
+
+
+@pytest.mark.usefixtures("socket_enabled")
+async def test_client_reconnects_when_the_gateway_goes_silent(monkeypatch):
+    import eebus.ship as ship
+
+    monkeypatch.setattr(ship, "STALE_TIMEOUT", 0.5)
+    runner, port, ski = await _gateway(trusted_after_pending=True, silent=True)
+    client, session, states = await _client(port, ski)
+    task = asyncio.create_task(client.run())
+    try:
+        await _until(lambda: client.state == STATE_DISCONNECTED and "antwoordt niet" in (client.last_error or ""))
     finally:
         task.cancel()
         await session.close()
