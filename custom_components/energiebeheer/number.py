@@ -151,6 +151,7 @@ NUMBERS = (
     _sww_temp("sww_standaard_temperatuur", 48, "sww_default_temp"),
     _sww_temp("sww_zon_temperatuur", 60, "sww_solar_temp"),
     _sww_temp("sww_minimum_temperatuur", 45, "sww_min_temp"),
+    _config("sww_herlaadmarge", 5, "sww_recharge_margin", 2, 15, 1, UnitOfTemperature.CELSIUS, needs_eebus=True),
     _config("sww_zon_drempel", 1.5, "sww_solar_threshold_kw", 0.5, 5, 0.1, UnitOfPower.KILO_WATT, needs_eebus=True),
 )
 

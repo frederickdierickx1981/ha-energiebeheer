@@ -181,6 +181,7 @@ class Settings:
     sww_solar_temp: float = 60.0
     sww_min_temp: float = 45.0
     sww_solar_threshold_kw: float = 1.5
+    sww_recharge_margin: float = 5.0
 
     @property
     def car_consumption(self) -> float:
@@ -1128,6 +1129,7 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
                 solar_temp=s.sww_solar_temp,
                 min_temp=s.sww_min_temp,
                 threshold_w=s.sww_solar_threshold_kw * 1000,
+                recharge_margin=s.sww_recharge_margin,
                 surplus_w=p_surplus,
                 slots=self._sww_slots(now),
                 outdoor_now=outdoor,

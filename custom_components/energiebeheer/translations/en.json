@@ -225,6 +225,7 @@
       "sww_standaard_temperatuur": { "name": "Hot water default temperature" },
       "sww_zon_temperatuur": { "name": "Hot water temperature on solar surplus" },
       "sww_minimum_temperatuur": { "name": "Hot water minimum temperature" },
+      "sww_herlaadmarge": { "name": "Hot water recharge margin" },
       "sww_zon_drempel": { "name": "Hot water solar surplus threshold" }
     },
     "select": {

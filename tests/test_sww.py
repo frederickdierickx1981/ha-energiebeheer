@@ -72,7 +72,9 @@ def test_planned_charge_starts_once_per_day_and_adaptive_skips_when_warm():
     assert (plan.start_kind, plan.start_target) == (KIND_PLANNED, 48)
     state.started(KIND_PLANNED, 48, start, TZ)
     assert plan_sww(_inp(start + timedelta(hours=2), 40, slots), state).next_start is None
-    assert plan_sww(_inp(MORNING, 47, slots), SwwState()).next_start is None
+    # adaptief: only from 5 °C below the target, so no small top-ups
+    assert plan_sww(_inp(MORNING, 44, slots), SwwState()).next_start is None
+    assert plan_sww(_inp(MORNING, 43, slots), SwwState()).next_start is not None
     assert plan_sww(_inp(MORNING, 47, slots, strategy=SWW_DAILY), SwwState()).next_start is not None
 
 

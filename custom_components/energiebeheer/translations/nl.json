@@ -225,6 +225,7 @@
       "sww_standaard_temperatuur": { "name": "Warm water standaardtemperatuur" },
       "sww_zon_temperatuur": { "name": "Warm water temperatuur bij zonoverschot" },
       "sww_minimum_temperatuur": { "name": "Warm water minimumtemperatuur" },
+      "sww_herlaadmarge": { "name": "Warm water herlaadmarge" },
       "sww_zon_drempel": { "name": "Warm water zonoverschotdrempel" }
     },
     "select": {

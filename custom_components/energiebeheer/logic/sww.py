@@ -25,7 +25,7 @@ CHARGE_QUARTERS = 2  # a charge to 48 °C takes ± 30 min
 HEAT_PUMP_W = 2000.0  # draw during a DHW charge; forecast PV above the house covering this counts as solar
 SOLAR_HOLD = timedelta(minutes=10)
 SOLAR_MARGIN = 5.0  # °C below the solar temperature before a solar charge starts
-WARM_MARGIN = 2.0  # no charge needed within this of the target
+DEFAULT_RECHARGE_MARGIN = 5.0  # °C below the target before a planned charge is worth it
 COOLDOWN = timedelta(minutes=30)
 
 # COP for DHW to ± 48 °C: measured 12/12/2026 (myVAILLANT and EEBUS: 3,1 kWh heat / 1,11 kWh) at 5 °C
@@ -203,6 +203,7 @@ class SwwInput:
     min_temp: float
     threshold_w: float
     surplus_w: float | None  # what goes to the grid plus what the car takes (boiler before car)
+    recharge_margin: float = DEFAULT_RECHARGE_MARGIN
     slots: list[SwwSlot] = field(default_factory=list)
     outdoor_now: float | None = None
 
@@ -313,8 +314,11 @@ def plan_sww(inp: SwwInput, state: SwwState) -> SwwPlan:
     elif state.last_cycle == cycle_key:
         planned_line = f"**Gepland**: vandaag al opgewarmd; volgende planning vanaf {_fmt(cycle_end, tz)}."
         why_line = ""
-    elif inp.strategy == SWW_ADAPTIVE and temp is not None and temp >= target - WARM_MARGIN:
-        planned_line = f"**Gepland**: niet nodig, boiler {temp_txt} (doel {_num(target)} °C)."
+    elif inp.strategy == SWW_ADAPTIVE and temp is not None and temp > target - inp.recharge_margin:
+        planned_line = (
+            f"**Gepland**: niet nodig, boiler {temp_txt}; pas vanaf {_num(target - inp.recharge_margin)} °C "
+            f"(doel {_num(target)} °C − herlaadmarge {_num(inp.recharge_margin, 0)} °C)."
+        )
         why_line = ""
     elif runs:
         plan.chosen = runs[0]
