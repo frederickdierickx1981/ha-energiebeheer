@@ -40,7 +40,7 @@ CMI_TIMEOUT = 10.0  # SHIP 4.2
 ACCESS_TIMEOUT = 60.0  # SHIP 13.4.6.2.1
 READ_DELAY = 5.0  # s after the gateway's discovery, unless it reads our destination list sooner
 READ_RETRY = 60.0  # s, re-read the gateway's data
-STALE_TIMEOUT = 180.0  # s without any message from the gateway: the connection hangs, reconnect
+PING_PERIOD = 50.0  # SHIP 4.2 / ship-go ws/types.go: websocket ping interval; a missing pong closes the connection
 WRITE_TIMEOUT = 10.0  # s, wait for the gateway's result on a write
 
 # Connection states (sensor.eebus_status)
@@ -252,6 +252,7 @@ class EebusClient:
         self.remote = RemoteState()
         self.device: LocalDevice | None = None
         self._discovered = False
+        self._was_connected = False
         self._pending: dict[int, asyncio.Future[dict[str, Any]]] = {}
 
     def _set(self, state: str, error: str | None = None) -> None:
@@ -276,6 +277,10 @@ class EebusClient:
                 raise
             except (ShipError, aiohttp.ClientError, TimeoutError, OSError, ValueError) as err:
                 _LOGGER.debug("EEBUS %s: %r", self.url, err)
+                if self._was_connected:
+                    # an established connection dropped: reconnect right away, back off only on failed attempts
+                    delay = self.RETRY_MIN
+                    _LOGGER.info("EEBUS verbinding met %s verbroken: %s", self.url, err)
                 if self.state == STATE_WAIT_TRUST:
                     # the user may press 'trust' any moment: keep retrying quickly
                     delay = self.RETRY_MIN
@@ -284,9 +289,10 @@ class EebusClient:
             delay = min(delay * 2, self.RETRY_MAX)
 
     async def _connect_once(self) -> None:
+        self._was_connected = False
         self._set(STATE_CONNECTING)
         async with self._session.ws_connect(
-            self.url, protocols=(SUBPROTOCOL,), ssl=self._ssl, heartbeat=None, timeout=aiohttp.ClientWSTimeout(ws_close=5)
+            self.url, protocols=(SUBPROTOCOL,), ssl=self._ssl, heartbeat=PING_PERIOD, timeout=aiohttp.ClientWSTimeout(ws_close=5)
         ) as ws:
             ssl_object = ws.get_extra_info("ssl_object")
             der = ssl_object.getpeercert(binary_form=True) if ssl_object else None
@@ -299,6 +305,7 @@ class EebusClient:
             conn.on_pending = lambda: self._set(STATE_WAIT_TRUST)
             await conn.handshake()
             self.conn = conn
+            self._was_connected = True
             self.remote_ship_id = conn.remote_ship_id
             self._set(STATE_CONNECTED, "")
             _LOGGER.info("EEBUS verbonden met %s (%s)", self.url, conn.remote_ship_id)
@@ -308,15 +315,9 @@ class EebusClient:
                 self._discovered = False
                 requested = False
                 reads_due: float | None = None  # when to (re)send the stap-3 reads
-                last_rx = time.monotonic()
                 while True:
                     message = await conn.receive_spine(timeout=1.0)
                     now = time.monotonic()
-                    if message is not None:
-                        last_rx = now
-                    elif now - last_rx > STALE_TIMEOUT:
-                        _LOGGER.warning("EEBUS: %d s geen bericht van de gateway, opnieuw verbinden", STALE_TIMEOUT)
-                        raise ShipError("gateway antwoordt niet meer")
                     if message is not None:
                         self.datagrams_received += 1
                         _LOGGER.debug("EEBUS SPINE ontvangen: %s", message)

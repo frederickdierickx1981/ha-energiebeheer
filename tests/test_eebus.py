@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import json
 
 import aiohttp
@@ -38,13 +39,16 @@ def test_ski():
     assert not is_valid_ski("334ad0")
 
 
-async def _gateway(trusted_after_pending: bool, silent: bool = False):
+async def _gateway(trusted_after_pending: bool, silent: bool = False, connections: list | None = None):
     """A SHIP server that answers 'pending' first, like the VR 940 before 'Vertrouwen'."""
     cert, key = create_certificate("gateway")
 
     async def handler(request):
-        ws = web.WebSocketResponse(protocols=(SUBPROTOCOL,))
+        # silent: the connection stays open but the gateway no longer answers pings (a hung peer)
+        ws = web.WebSocketResponse(protocols=(SUBPROTOCOL,), autoping=not silent)
         await ws.prepare(request)
+        if connections is not None:
+            connections.append(1)
         conn = ShipConnection(ws, client=False, local_ship_id="vr940-test")
         await conn._cmi()
         await conn._receive(5)  # client hello 'ready'
@@ -57,7 +61,7 @@ async def _gateway(trusted_after_pending: bool, silent: bool = False):
         await conn._protocol()
         await conn._pin_and_access()
         await conn.send_spine({"datagram": {"header": {"msgCounter": 1}}})
-        if silent:  # connection stays open, but the gateway says nothing more
+        if silent:
             await asyncio.sleep(3)
         await conn.receive_spine(timeout=5)
         return ws
@@ -103,21 +107,27 @@ async def test_client_waits_for_trust_then_connects():
 
 
 @pytest.mark.usefixtures("socket_enabled")
-async def test_client_reconnects_when_the_gateway_goes_silent(monkeypatch):
+async def test_client_reconnects_when_pings_go_unanswered(monkeypatch):
+    """SHIP 4.2: a websocket ping without pong ends the connection; an established one reconnects right away."""
     import eebus.ship as ship
 
-    monkeypatch.setattr(ship, "STALE_TIMEOUT", 0.5)
-    runner, port, ski = await _gateway(trusted_after_pending=True, silent=True)
-    client, session, states = await _client(port, ski)
+    monkeypatch.setattr(ship, "PING_PERIOD", 0.4)
+    monkeypatch.setattr(EebusClient, "RETRY_MIN", 0.1)
+    connections: list = []
+    runner, port, ski = await _gateway(trusted_after_pending=True, silent=True, connections=connections)
+    client, session, _ = await _client(port, ski)
     task = asyncio.create_task(client.run())
     try:
-        await _until(lambda: client.state == STATE_DISCONNECTED and "antwoordt niet" in (client.last_error or ""))
+        await _until(lambda: len(connections) >= 2)
     finally:
         task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
         await session.close()
         await runner.cleanup()
 
 
+@pytest.mark.parametrize("expected_lingering_timers", [True])  # aiohttp's ping timer outlives the aborted socket
 @pytest.mark.parametrize(("wrong_ski", "error"), [(True, "SKI"), (False, "brak")])
 @pytest.mark.usefixtures("socket_enabled")
 async def test_client_disconnects_on_wrong_ski_or_abort(wrong_ski, error):
