@@ -40,6 +40,7 @@ CMI_TIMEOUT = 10.0  # SHIP 4.2
 ACCESS_TIMEOUT = 60.0  # SHIP 13.4.6.2.1
 READ_DELAY = 5.0  # s after the gateway's discovery, unless it reads our destination list sooner
 READ_RETRY = 60.0  # s, re-read the gateway's data
+STALE_AFTER = 300.0  # s without fresh data (replies to the 60 s re-reads): values are no longer trusted
 PING_PERIOD = 50.0  # SHIP 4.2 / ship-go ws/types.go: websocket ping interval; a missing pong closes the connection
 WRITE_TIMEOUT = 10.0  # s, wait for the gateway's result on a write
 
@@ -253,6 +254,7 @@ class EebusClient:
         self.device: LocalDevice | None = None
         self._discovered = False
         self._was_connected = False
+        self.last_data: float | None = None  # monotonic time of the last data reply or notify
         self._pending: dict[int, asyncio.Future[dict[str, Any]]] = {}
 
     def _set(self, state: str, error: str | None = None) -> None:
@@ -313,11 +315,16 @@ class EebusClient:
                 device = LocalDevice(self.local_address, "Energiebeheer", "HomeAssistant", self.local_ship_id[-8:])
                 self.device = device
                 self._discovered = False
+                self.last_data = None  # what we know is from before: not fresh until the gateway answers again
                 requested = False
                 reads_due: float | None = None  # when to (re)send the stap-3 reads
                 while True:
+                    was_fresh = self.fresh
                     message = await conn.receive_spine(timeout=1.0)
                     now = time.monotonic()
+                    if was_fresh and not self.fresh:
+                        _LOGGER.warning("EEBUS: %d s geen nieuwe gegevens van de gateway", STALE_AFTER)
+                        self._on_change()
                     if message is not None:
                         self.datagrams_received += 1
                         _LOGGER.debug("EEBUS SPINE ontvangen: %s", message)
@@ -370,6 +377,15 @@ class EebusClient:
         result = first_cmd(datagram).get("resultData", {})
         if result.get("errorNumber"):
             _LOGGER.info("EEBUS gateway weigert bericht %s: %s", datagram["header"].get("msgCounterReference"), result)
+
+    @property
+    def fresh(self) -> bool:
+        """Connected and the gateway sent data recently; only then are the values trusted."""
+        return (
+            self.conn is not None
+            and self.last_data is not None
+            and time.monotonic() - self.last_data < STALE_AFTER
+        )
 
     def _resolve_result(self, message: dict[str, Any]) -> None:
         datagram = message.get("datagram", {})
@@ -432,9 +448,12 @@ class EebusClient:
             # the VR 940 announces its eBUS parts (DHW circuit, zones) later, as a notify with only the additions
             # replace only on the first full discovery of a connection (entity numbers may change between
             # connections); afterwards only add, so an incomplete answer never wipes what we know
+            first = not self._discovered
             merge = self._discovered or header.get("cmdClassifier") == "notify" or not data.get("deviceInformation")
             self._discovered = True
-            if self.remote.set_discovery(data, merge=merge):
+            # the first discovery of every connection triggers the subscriptions and reads, even when it is
+            # identical to the one of the previous connection
+            if self.remote.set_discovery(data, merge=merge) or first:
                 kind = "discovery"
                 _LOGGER.info("EEBUS gateway kondigt aan (%s, %s): %s", function, header.get("cmdClassifier"), data)
             self.remote_discovery = {
@@ -452,6 +471,7 @@ class EebusClient:
             _LOGGER.info("EEBUS gateway kondigt aan (%s): %s", function, data)
         elif function and self.remote.update(header.get("addressSource", {}).get("entity", []), function, data):
             kind = "data"
+            self.last_data = time.monotonic()
         if kind:
             self._on_change()
         return kind

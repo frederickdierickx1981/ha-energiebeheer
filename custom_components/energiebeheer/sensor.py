@@ -672,7 +672,7 @@ class EebusValueSensor(SensorEntity):
     @property
     def available(self) -> bool:
         client = self._link.client
-        return client is not None and client.conn is not None
+        return client is not None and client.fresh
 
     @property
     def native_value(self) -> StateType:

@@ -1101,8 +1101,8 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
 
     async def _sww_control(self, now: datetime, p_surplus: float | None) -> SwwPlan | None:
         link = self.eebus
-        if link is None or link.client is None or link.client.conn is None or not self.controls_ready:
-            return None
+        if link is None or link.client is None or not link.client.fresh or not self.controls_ready:
+            return None  # never plan on old values
         remote = link.client.remote
         status = (remote.dhw_overrun() or {}).get("status")
         charging = status in ("active", "running")

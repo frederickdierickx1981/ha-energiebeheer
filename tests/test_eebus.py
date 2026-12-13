@@ -342,3 +342,23 @@ def test_discovery_after_gateway_restart_is_completed_by_later_announcements():
     # a later, again incomplete full answer does not wipe it; an unchanged one is no news
     assert client._store_reply(_discovery_message(_discovery([([3], "HeatPumpAppliance")]), "reply")) is None
     assert client.remote.entity("DHWCircuit") == (4,)
+
+
+def test_reconnect_with_same_discovery_reads_again_and_values_go_stale(monkeypatch):
+    import eebus.ship as ship
+
+    client = EebusClient(None, "gw", 4711, "33" * 20, None, "Energiebeheer-HomeAssistant-b81a0bf5", lambda: None)
+    client.conn = _FakeConn()
+    discovery = _discovery_message(_discovery([([4], "DHWCircuit")]), "reply")
+    assert client._store_reply(discovery) == "discovery"
+    # new connection (the loop resets this): the identical discovery must trigger the reads again (13/12/2026)
+    client._discovered = False
+    assert client._store_reply(discovery) == "discovery"
+
+    assert not client.fresh  # nothing received yet on this connection
+    client._store_reply({"datagram": {"header": {"cmdClassifier": "reply", "addressSource": {"entity": [4]}},
+                                      "payload": {"cmd": [{"measurementListData": {"measurementData": [
+                                          {"measurementId": 0, "value": {"number": 43}}]}}]}}})
+    assert client.fresh
+    monkeypatch.setattr(ship, "STALE_AFTER", 0.0)
+    assert not client.fresh
