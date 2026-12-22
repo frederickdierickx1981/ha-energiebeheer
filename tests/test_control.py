@@ -87,6 +87,17 @@ def test_washer_ready_in():
     assert d.avg == pytest.approx(0.10)
 
 
+def test_delay_finishes_within_24h():
+    # cheapest hours start 23 h from now: a 4 h programme there would only be done after 27 h
+    slots = _slots([0.30] * 18 + [0.20] * 3 + [0.40] * 2 + [0.05] * 6)
+    d = best_delay(slots, T0, NO_ADDERS, 4, 3)
+    assert d.start == T0 + timedelta(hours=18)
+    assert (d.start_h, d.end_h) == (18, 22)
+    w = best_delay(slots, T0, NO_ADDERS, 2)
+    assert w.start == T0 + timedelta(hours=18)
+    assert w.end_h == 20
+
+
 def test_advice():
     slots = _slots([0.30, 0.20, 0.10, 0.12, 0.40, 0.05, 0.25, 0.35])
     assert advice(slots, T0 + timedelta(hours=2, minutes=5), NO_ADDERS, 0) == ADVICE_GOOD

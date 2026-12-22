@@ -116,10 +116,11 @@ def best_delay(
     """Cheapest start for an appliance and the whole-hour delay settings that reach it.
 
     Only the first ``priced_h`` hours count for the price (e.g. a dishwasher dries without power).
+    The programme must be finished within ``max_h`` hours, so neither delay setting exceeds it.
     """
     duration = timedelta(hours=duration_h)
     priced = timedelta(hours=priced_h if priced_h is not None else duration_h)
-    horizon = now + timedelta(hours=max_h)
+    horizon = now + timedelta(hours=max_h) - duration
     candidates = [now] + [s.start for s in slots if now < s.start <= horizon]
     options = [
         (avg, start)
