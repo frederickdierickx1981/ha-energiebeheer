@@ -138,6 +138,7 @@ from .logic.prices import (
     cheapest_window,
     consumption_price,
     injection_price,
+    night_deadline,
     slot_at,
 )
 from .logic.solar import Calibration, PvArray, forecast_quarters
@@ -704,6 +705,7 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
         slots = [s for s in self._slots if s.end > now - timedelta(hours=24)]
         current = slot_at(slots, now)
         window = cheapest_window(slots, now, tariffs)
+        tz = dt_util.get_default_time_zone()
         return {
             "price_now": consumption_price(current, tariffs) if current else None,
             "injection_now": injection_price(current, tariffs) if current else None,
@@ -719,8 +721,15 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
             ],
             "cheapest_start": window[0] if window else None,
             "cheapest_avg": window[1] if window else None,
-            "dishwasher": best_delay(slots, now, tariffs, DISHWASHER_HOURS, DISHWASHER_PRICED_HOURS),
-            "washer": best_delay(slots, now, tariffs, WASHER_HOURS),
+            "dishwasher": best_delay(
+                slots,
+                now,
+                tariffs,
+                DISHWASHER_HOURS,
+                night_deadline(now, tz, DISHWASHER_HOURS),
+                DISHWASHER_PRICED_HOURS,
+            ),
+            "washer": best_delay(slots, now, tariffs, WASHER_HOURS, night_deadline(now, tz, WASHER_HOURS)),
             "advice": advice(slots, now, tariffs, surplus_w),
         }
 

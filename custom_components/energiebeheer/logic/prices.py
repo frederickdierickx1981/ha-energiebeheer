@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta, tzinfo
 from math import ceil, floor
+
+NIGHT_END = time(7, 0)  # appliances must be done by this local time
 
 
 @dataclass(frozen=True)
@@ -105,22 +107,33 @@ class Delay:
     avg_now: float | None  # €/kWh when started right away
 
 
+def night_deadline(now: datetime, tz: tzinfo, duration_h: float, end: time = NIGHT_END) -> datetime:
+    """The first coming ``end`` (local time) by which a programme started now can still be done."""
+    local = now.astimezone(tz)
+    day = local.date()
+    while True:
+        deadline = datetime.combine(day, end, tzinfo=tz)
+        if deadline >= now + timedelta(hours=duration_h):
+            return deadline
+        day += timedelta(days=1)
+
+
 def best_delay(
     slots: list[PriceSlot],
     now: datetime,
     t: Tariffs,
     duration_h: float,
+    deadline: datetime,
     priced_h: float | None = None,
-    max_h: int = 24,
 ) -> Delay | None:
     """Cheapest start for an appliance and the whole-hour delay settings that reach it.
 
     Only the first ``priced_h`` hours count for the price (e.g. a dishwasher dries without power).
-    The programme must be finished within ``max_h`` hours, so neither delay setting exceeds it.
+    The programme must be finished by ``deadline``.
     """
     duration = timedelta(hours=duration_h)
     priced = timedelta(hours=priced_h if priced_h is not None else duration_h)
-    horizon = now + timedelta(hours=max_h) - duration
+    horizon = deadline - duration
     candidates = [now] + [s.start for s in slots if now < s.start <= horizon]
     options = [
         (avg, start)
@@ -137,7 +150,7 @@ def best_delay(
         picks = []
         for h in {floor(x), ceil(x)}:
             s = now + timedelta(hours=h) - lead
-            if s >= now and (a := average_price(slots, s, s + priced, t)) is not None:
+            if s >= now and s + duration <= deadline and (a := average_price(slots, s, s + priced, t)) is not None:
                 picks.append((a, abs(h - x), h))
         return min(picks)[2] if picks else ceil(x)
 

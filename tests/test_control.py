@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -24,9 +25,11 @@ from logic.prices import (
     cheapest_window,
     consumption_price,
     injection_price,
+    night_deadline,
 )
 
 T0 = datetime(2026, 12, 1, 0, 0, tzinfo=UTC)
+END = T0 + timedelta(hours=24)
 NO_ADDERS = Tariffs(network=0, excise=0, green_cert=0, chp_cert=0, injection_cost=0)
 
 
@@ -58,44 +61,55 @@ def test_dishwasher_delay():
     # expensive until 06:00, cheap 06:00-10:00, then expensive again
     slots = _slots([0.40] * 6 + [0.10] * 4 + [0.40] * 14)
     now = T0 + timedelta(minutes=20)
-    d = best_delay(slots, now, NO_ADDERS, 3.5)
+    d = best_delay(slots, now, NO_ADDERS, 3.5, END)
     assert d.start == T0 + timedelta(hours=6)
     assert d.start_h == 6  # rounded up: starts 06:20, done 09:50 (05:20 would be 40 min expensive)
     assert d.end_h == 9  # rounded down: starts 05:50, 10 min expensive (06:50 would be 20 min)
     assert d.avg == pytest.approx(0.10)
     assert d.avg_now == pytest.approx(0.40)
     # the ideal start stays put as time passes; only the delay counts down
-    later = best_delay(slots, now + timedelta(hours=2, minutes=25), NO_ADDERS, 3.5)
+    later = best_delay(slots, now + timedelta(hours=2, minutes=25), NO_ADDERS, 3.5, END)
     assert later.start == d.start
     # at 05:59 rounding down (start now, 1 min expensive) beats up (06:59, 29 min expensive)
-    assert best_delay(slots, T0 + timedelta(hours=5, minutes=59), NO_ADDERS, 3.5).start_h == 0
+    assert best_delay(slots, T0 + timedelta(hours=5, minutes=59), NO_ADDERS, 3.5, END).start_h == 0
     # 4 h programme, only the first 3 h priced: drying may run into expensive hours
-    d = best_delay(slots, now, NO_ADDERS, 4, 3)
+    d = best_delay(slots, now, NO_ADDERS, 4, END, 3)
     assert d.start == T0 + timedelta(hours=6)
     assert d.end_h == 10  # starts 06:20, heating done 09:20
     assert d.avg == pytest.approx(0.10)
     # unknown prices are never planned
-    assert best_delay(slots[:3], now, NO_ADDERS, 3.5) is None
+    assert best_delay(slots[:3], now, NO_ADDERS, 3.5, END) is None
 
 
 def test_washer_ready_in():
     # 2 h programme, timer counts to the end: cheap 06:00-10:00 -> ready 08:20 when set at 00:20
     slots = _slots([0.40] * 6 + [0.10] * 4 + [0.40] * 14)
-    d = best_delay(slots, T0 + timedelta(minutes=20), NO_ADDERS, 2)
+    d = best_delay(slots, T0 + timedelta(minutes=20), NO_ADDERS, 2, END)
     assert d.start == T0 + timedelta(hours=6)
     assert d.end_h == 8
     assert d.avg == pytest.approx(0.10)
 
 
-def test_delay_finishes_within_24h():
-    # cheapest hours start 23 h from now: a 4 h programme there would only be done after 27 h
-    slots = _slots([0.30] * 18 + [0.20] * 3 + [0.40] * 2 + [0.05] * 6)
-    d = best_delay(slots, T0, NO_ADDERS, 4, 3)
-    assert d.start == T0 + timedelta(hours=18)
-    assert (d.start_h, d.end_h) == (18, 22)
-    w = best_delay(slots, T0, NO_ADDERS, 2)
-    assert w.start == T0 + timedelta(hours=18)
-    assert w.end_h == 20
+def test_delay_done_by_end_of_night():
+    # 19:00 Brussels: cheapest hours from 12:00 the next day, but it must be done by 07:00
+    brussels = ZoneInfo("Europe/Brussels")
+    now = datetime(2026, 12, 22, 19, 0, tzinfo=brussels)
+    slots = [
+        PriceSlot(now + timedelta(hours=i), now + timedelta(hours=i + 1), 0, p)
+        for i, p in enumerate([0.40] * 6 + [0.20] * 4 + [0.30] * 7 + [0.05] * 6)
+    ]
+    deadline = night_deadline(now, brussels, 4)
+    assert deadline == datetime(2026, 12, 23, 7, 0, tzinfo=brussels)
+    d = best_delay(slots, now, NO_ADDERS, 4, deadline, 3)
+    assert d.start == now + timedelta(hours=6)  # 01:00, heating in the 0.20 hours
+    assert (d.start_h, d.end_h) == (6, 10)
+    w = best_delay(slots, now, NO_ADDERS, 2, night_deadline(now, brussels, 2))
+    assert w.start == now + timedelta(hours=6)
+    assert w.end_h == 8
+    # at 06:00 a 4 h programme can no longer be done by 07:00: plan up to the next night
+    assert night_deadline(datetime(2026, 12, 23, 6, 0, tzinfo=brussels), brussels, 4) == datetime(
+        2026, 12, 24, 7, 0, tzinfo=brussels
+    )
 
 
 def test_advice():
