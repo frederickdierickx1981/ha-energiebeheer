@@ -540,7 +540,8 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
             self._save_now()
         self._maybe_fetch_prices(now)
         self._maybe_fetch_forecast(now)
-        self.house.update(now, p_house)
+        if amtron is not None:
+            self.house.update(now, p_house)
         pv_data = self._pv_data(now, p_pv)
         price_data = self._price_data(now, p_surplus)
         session = self._session(amtron)

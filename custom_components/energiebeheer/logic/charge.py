@@ -43,6 +43,8 @@ STOP_DELAY = timedelta(seconds=180)
 PHASE_UP_DELAY = timedelta(seconds=60)
 PHASE_DOWN_DELAY = timedelta(seconds=180)
 PHASE_MIN_INTERVAL = timedelta(minutes=5)
+# The charger power is polled while the grid meter is live, so a ramp shows as house load for one cycle.
+FORCED_DOWN_DELAY = timedelta(seconds=30)
 
 
 @dataclass
@@ -80,6 +82,7 @@ class ChargeController:
     _up_since: datetime | None = None
     _down_since: datetime | None = None
     _last_switch: datetime | None = None
+    _forced_since: datetime | None = None
     last: ChargeCommand | None = field(default=None)
 
     def _pv_enable(self, now: datetime, surplus_w: float, p_min: float) -> bool:
@@ -100,8 +103,11 @@ class ChargeController:
 
     def _choose_phases(self, now: datetime, p: float, p_3min: float, forced_down: bool) -> int:
         if forced_down and self.phases == 3:
-            self._switch(now, 1)
-            return 1
+            self._forced_since = self._forced_since or now
+            if now - self._forced_since >= FORCED_DOWN_DELAY:
+                self._switch(now, 1)
+            return self.phases
+        self._forced_since = None
         recent = self._last_switch is not None and now - self._last_switch < PHASE_MIN_INTERVAL
         if self.phases == 1 and p >= p_3min:
             self._down_since = None
@@ -120,7 +126,7 @@ class ChargeController:
     def _switch(self, now: datetime, phases: int) -> None:
         self.phases = phases
         self._last_switch = now
-        self._up_since = self._down_since = None
+        self._up_since = self._down_since = self._forced_since = None
 
     def step(self, now: datetime, inp: ChargeInputs) -> ChargeCommand:
         cmd = self._compute(now, inp)

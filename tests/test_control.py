@@ -142,9 +142,23 @@ def test_peak_limits_current_and_forces_one_phase():
     cmd = c.step(T0, _inp(allowed_w=6000))
     assert (cmd.current_a, cmd.phases, cmd.reason) == (8, 3, REASON_PEAK)
     cmd = c.step(T0 + timedelta(seconds=10), _inp(allowed_w=3000))
-    assert (cmd.current_a, cmd.phases) == (13, 1)  # forced down immediately, no delay
-    cmd = c.step(T0 + timedelta(seconds=20), _inp(allowed_w=1000))
+    assert (cmd.current_a, cmd.phases) == (6, 3)  # holds the 3-phase minimum first
+    cmd = c.step(T0 + timedelta(seconds=40), _inp(allowed_w=3000))
+    assert (cmd.current_a, cmd.phases) == (13, 1)
+    cmd = c.step(T0 + timedelta(seconds=50), _inp(allowed_w=1000))
     assert (cmd.current_a, cmd.reason) == (0, REASON_PEAK)
+
+
+def test_one_cycle_dip_does_not_switch_phases():
+    # charger power lags the grid meter during a ramp: one low reading must not drop to 1 phase
+    c = ChargeController()
+    c.step(T0, _inp(allowed_w=7000))
+    cmd = c.step(T0 + timedelta(seconds=13), _inp(allowed_w=2900))
+    assert cmd.phases == 3
+    cmd = c.step(T0 + timedelta(seconds=26), _inp(allowed_w=7000))
+    assert (cmd.current_a, cmd.phases) == (10, 3)
+    cmd = c.step(T0 + timedelta(seconds=39), _inp(allowed_w=2900))
+    assert cmd.phases == 3  # the delay restarts after the dip ended
 
 
 def test_pv_start_delay_and_stop_delay():
