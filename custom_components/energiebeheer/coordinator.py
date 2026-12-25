@@ -46,6 +46,7 @@ from .const import (
     CONF_WEATHER,
     CHARGER_KEEPALIVE,
     CHARGER_SAFE_CURRENT,
+    CHARGER_WARMUP,
     SAVE_INTERVAL,
     CHARGE_EFFICIENCY,
     DISHWASHER_HOURS,
@@ -291,6 +292,7 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
         self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
         self._saved_at: datetime | None = None
         self._prev_allowed: float | None = None
+        self._first_cycle: datetime | None = None
         self._unsub_grid: Any = None
         self._reachable: dict[str, bool] = {}
 
@@ -1027,8 +1029,10 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
     ) -> ChargeCommand | None:
         if self.amtron is None or amtron is None:
             return None
-        if p_net is None and self.controller.last is None:
-            return None  # just started: wait for the first grid reading instead of falling back to 1 phase
+        self._first_cycle = self._first_cycle or now
+        if (now - self._first_cycle).total_seconds() < CHARGER_WARMUP:
+            # the first readings after a restart are incomplete; the charger keeps its last current meanwhile
+            return None
         s = self.settings
         cmd = self.controller.step(
             now,

@@ -57,6 +57,7 @@ PRICE_REFRESH = 1800  # s
 PRICE_RETRY = 600  # s, while tomorrow's prices are still missing after 13:00
 FORECAST_REFRESH = 1800  # s
 CHARGER_KEEPALIVE = 30  # s, rewrite the current limit even if unchanged
+CHARGER_WARMUP = 30  # s after start without charger commands
 # Charger current when the connection to energiebeheer is lost (FS-08). Even 6 A on 3 phases is 4.1 kW.
 CHARGER_SAFE_CURRENT = 0  # A
 SAVE_INTERVAL = 60  # s, state (monthly peak!) must survive a power cut, not only a clean stop

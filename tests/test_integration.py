@@ -122,6 +122,7 @@ async def test_grid_only(hass: HomeAssistant, hass_storage) -> None:
 
 
 @pytest.mark.usefixtures("socket_enabled")
+@patch("custom_components.energiebeheer.coordinator.CHARGER_WARMUP", 0)
 async def test_charger_control(hass: HomeAssistant) -> None:
     writes: list[tuple[int, list[int]]] = []
     registers = {122: [2], 131: [6], 1000: [16], 1002: [0xFFFF]}
@@ -382,3 +383,35 @@ async def test_niko_setback_and_restore(hass: HomeAssistant) -> None:
     assert hass.states.get("sensor.niko_verlaging_status").attributes["verlaagd"] == {}
 
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+@pytest.mark.usefixtures("socket_enabled")
+async def test_no_charger_commands_right_after_start(hass: HomeAssistant) -> None:
+    # 25/12 06:45:53: the first cycle after a restart computed 3.6 kW instead of 6 kW and switched to 1 phase
+    writes: list[int] = []
+
+    async def handle(reader, writer):
+        while True:
+            try:
+                tid, _p, length, unit = struct.unpack(">HHHB", await reader.readexactly(7))
+                pdu = await reader.readexactly(length - 1)
+            except asyncio.IncompleteReadError:
+                break
+            func, addr, count = struct.unpack(">BHH", pdu[:5])
+            if func == 0x10:
+                writes.append(addr)
+                reply = struct.pack(">BHH", func, addr, count)
+            else:
+                reply = bytes([func, 2 * count]) + b"\0" * (2 * count)
+            writer.write(struct.pack(">HHHB", tid, 0, len(reply) + 1, unit) + reply)
+            await writer.drain()
+        writer.close()
+
+    server = await asyncio.start_server(handle, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    _grid(hass, 1000, 0)
+    entry = await _setup(hass, **{CONF_AMTRON_HOST: "127.0.0.1", CONF_AMTRON_PORT: port, CONF_AMTRON_UNIT: 1})
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert writes == []
+    server.close()
