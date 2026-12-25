@@ -211,3 +211,12 @@ def test_pv_grid_share_only_tops_up_to_minimum():
 def test_no_grid_fails_safe_to_minimum():
     cmd = ChargeController().step(T0, _inp(grid_ok=False))
     assert (cmd.current_a, cmd.phases, cmd.reason) == (6, 1, REASON_NO_GRID)
+
+
+def test_short_grid_gap_keeps_command():
+    c = ChargeController()
+    cmd = c.step(T0, _inp(allowed_w=7000))
+    assert (cmd.current_a, cmd.phases) == (10, 3)
+    assert c.step(T0 + timedelta(seconds=13), _inp(grid_ok=False)) == cmd
+    cmd = c.step(T0 + timedelta(seconds=74), _inp(grid_ok=False))
+    assert (cmd.current_a, cmd.phases, cmd.reason) == (6, 1, REASON_NO_GRID)

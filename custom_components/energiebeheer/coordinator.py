@@ -290,6 +290,7 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
         self.device_energy_kwh: dict[str, float] = {}
         self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
         self._saved_at: datetime | None = None
+        self._prev_allowed: float | None = None
         self._unsub_grid: Any = None
         self._reachable: dict[str, bool] = {}
 
@@ -531,10 +532,15 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
         budget_rest = budget_wh(limit_kw, self.settings.margin_pct) - self.peak.energy_wh
         if p_net is not None:
             peak_room = allowed_charge_power_w(
-                limit_kw, self.settings.margin_pct, self.peak.energy_wh, rest_s, p_net, p_charge
+                limit_kw, self.settings.margin_pct, self.peak.energy_wh, rest_s, p_net, p_charge, p_pv or 0.0
             )  # F5
             fuse = fuse_charge_current_a(p_net, p_charge, self._fuse_a)  # F6
             allowed = charge_power_cap_w(peak_room, fuse)
+            # more room must show in two cycles in a row (meters out of step); less room counts at once
+            raw_allowed, prev = allowed, self._prev_allowed
+            self._prev_allowed = raw_allowed
+            if prev is not None:
+                allowed = min(raw_allowed, prev)
 
         if self._saved_at is None or (now - self._saved_at).total_seconds() >= SAVE_INTERVAL:
             self._save_now()
@@ -1021,6 +1027,8 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
     ) -> ChargeCommand | None:
         if self.amtron is None or amtron is None:
             return None
+        if p_net is None and self.controller.last is None:
+            return None  # just started: wait for the first grid reading instead of falling back to 1 phase
         s = self.settings
         cmd = self.controller.step(
             now,

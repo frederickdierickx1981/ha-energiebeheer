@@ -137,7 +137,7 @@ def test_f5_start_of_quarter():
 
 def test_f5_pv_adds_room():
     # Exporting 2 kW while charging 0: house - pv = -2 kW, so 2 kW extra room.
-    allowed = allowed_charge_power_w(5.0, 0.0, 0.0, 900, p_net_w=-2000, p_charge_w=0)
+    allowed = allowed_charge_power_w(5.0, 0.0, 0.0, 900, p_net_w=-2000, p_charge_w=0, p_pv_w=2500)
     assert allowed == pytest.approx(7000)
 
 
@@ -190,3 +190,9 @@ def test_riemann_restore_skips_downtime():
     counter.update(T0, 5000)
     counter.update(T0 + timedelta(seconds=36), 5000)
     assert counter.total_kwh == pytest.approx(12.55)
+
+
+def test_f5_meters_out_of_step_give_no_phantom_room():
+    # 25/12 06:41:34: charger already at 4.75 kW, grid meter still at 1.3 kW, no sun
+    allowed = allowed_charge_power_w(7.216, 1.0, 0.0, 900, p_net_w=1322, p_charge_w=4750)
+    assert allowed == pytest.approx(7216 * 0.99)

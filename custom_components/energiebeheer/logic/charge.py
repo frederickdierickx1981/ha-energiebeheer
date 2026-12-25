@@ -45,6 +45,7 @@ PHASE_DOWN_DELAY = timedelta(seconds=180)
 PHASE_MIN_INTERVAL = timedelta(minutes=5)
 # The charger power is polled while the grid meter is live, so a ramp shows as house load for one cycle.
 FORCED_DOWN_DELAY = timedelta(seconds=30)
+NO_GRID_HOLD = timedelta(seconds=60)
 
 
 @dataclass
@@ -83,6 +84,7 @@ class ChargeController:
     _down_since: datetime | None = None
     _last_switch: datetime | None = None
     _forced_since: datetime | None = None
+    _no_grid_since: datetime | None = None
     last: ChargeCommand | None = field(default=None)
 
     def _pv_enable(self, now: datetime, surplus_w: float, p_min: float) -> bool:
@@ -146,10 +148,14 @@ class ChargeController:
             self._start_since = self._stop_since = None
             return ChargeCommand(0, self.phases, 0.0, REASON_NO_CAR)
         if not inp.grid_ok:
+            self._no_grid_since = self._no_grid_since or now
+            if self.last is not None and now - self._no_grid_since < NO_GRID_HOLD:
+                return self.last  # a short gap in the grid reading: keep going as before
             # FS-01: without a grid reading the peak cannot be guarded, so fall back to the minimum.
             if self.phases != 1:
                 self._switch(now, 1)
             return ChargeCommand(inp.min_a, 1, p_min_1, REASON_NO_GRID)
+        self._no_grid_since = None
 
         if inp.mode == MODE_FAST:
             target, reason = p_max, REASON_FAST

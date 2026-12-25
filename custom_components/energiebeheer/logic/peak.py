@@ -201,13 +201,15 @@ def allowed_charge_power_w(
     rest_s: float,
     p_net_w: float,
     p_charge_w: float,
+    p_pv_w: float = 0.0,
 ) -> float:
     """F5: charge power that keeps the quarter within the budget and never exceeds the limit itself.
 
     P_huis - P_pv equals P_net - P_laad, so the formula only needs net and charger power.
     """
     rest_h = max(rest_s, MIN_REST_S) / 3600
-    p_other = p_net_w - p_charge_w
+    # the charger and grid meters are read at different moments; the house can never be below -P_pv
+    p_other = max(p_net_w - p_charge_w, -max(p_pv_w, 0.0))
     p_limit = limit_kw * 1000 * (1 - margin_pct / 100)
     quarter_room = (budget_wh(limit_kw, margin_pct) - energy_wh) / rest_h
     # without the instant cap, an unused start of the quarter lets the charger run far above the limit at its end
