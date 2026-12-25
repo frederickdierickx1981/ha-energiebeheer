@@ -294,6 +294,7 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
         self._saved_at: datetime | None = None
         self._prev_allowed: float | None = None
         self._used_allowed: float | None = None
+        self._grid_over = False
         self._first_cycle: datetime | None = None
         self._unsub_grid: Any = None
         self._reachable: dict[str, bool] = {}
@@ -547,6 +548,7 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
             over = p_net > limit_kw * 1000 * (1 - self.settings.margin_pct / 100)
             allowed = confirmed_room_w(raw_allowed, prev, self._used_allowed, over)
             self._used_allowed = allowed
+            self._grid_over = over
 
         if self._saved_at is None or (now - self._saved_at).total_seconds() >= SAVE_INTERVAL:
             self._save_now()
@@ -1049,6 +1051,8 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
                 min_a=int(s.min_a),
                 max_a=int(max(s.min_a, s.max_a)),
                 grid_share=grid_share,
+                charge_w=amtron.power_w or 0.0,
+                grid_over=self._grid_over,
             ),
         )
         if cmd.reason in reasons:

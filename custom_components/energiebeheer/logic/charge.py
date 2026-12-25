@@ -48,6 +48,7 @@ PHASE_UP_MARGIN_W = 460.0
 # The charger power is polled while the grid meter is live, so a ramp shows as house load for one cycle.
 FORCED_DOWN_DELAY = timedelta(seconds=30)
 NO_GRID_HOLD = timedelta(seconds=60)
+DIP_SHARE = 0.5  # the car takes less than this share of the command: keep the command as it is
 
 
 @dataclass
@@ -60,6 +61,8 @@ class ChargeInputs:
     min_a: int = 6
     max_a: int = 16
     grid_share: float = 0.0  # solar mode: max grid fraction of the minimum power, to start with little sun
+    charge_w: float = 0.0  # measured charger power
+    grid_over: bool = False  # grid import above the peak limit right now
 
 
 @dataclass(frozen=True)
@@ -134,6 +137,16 @@ class ChargeController:
 
     def step(self, now: datetime, inp: ChargeInputs) -> ChargeCommand:
         cmd = self._compute(now, inp)
+        last = self.last
+        if (
+            last is not None
+            and 0 < cmd.current_a < last.current_a
+            and cmd.phases == last.phases
+            and not inp.grid_over
+            and inp.charge_w < DIP_SHARE * last.target_w
+        ):
+            # the car takes (almost) nothing for a moment, which makes the room look smaller; lowering only jolts it
+            cmd = ChargeCommand(last.current_a, last.phases, last.target_w, cmd.reason)
         self.last = cmd
         return cmd
 

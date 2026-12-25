@@ -121,7 +121,8 @@ def test_advice():
 
 
 def _inp(**kw):
-    base = dict(mode=MODE_FAST, connected=True, grid_ok=True, surplus_w=0.0, allowed_w=20000.0)
+    # charge_w: the car takes what it is offered unless a test says otherwise
+    base = dict(mode=MODE_FAST, connected=True, grid_ok=True, surplus_w=0.0, allowed_w=20000.0, charge_w=1e6)
     return ChargeInputs(**{**base, **kw})
 
 
@@ -241,3 +242,14 @@ def test_short_grid_gap_keeps_command():
     assert c.step(T0 + timedelta(seconds=13), _inp(grid_ok=False)) == cmd
     cmd = c.step(T0 + timedelta(seconds=74), _inp(grid_ok=False))
     assert (cmd.current_a, cmd.phases, cmd.reason) == (6, 1, REASON_NO_GRID)
+
+
+def test_car_dip_keeps_the_command():
+    # 25/12 16:49:51: the car fell to ~1 A for 40 s; the room looked smaller and the command went 16 -> 13 -> 16 A
+    c = ChargeController()
+    cmd = c.step(T0, _inp(allowed_w=3700))
+    assert (cmd.current_a, cmd.phases) == (16, 1)
+    held = c.step(T0 + timedelta(seconds=13), _inp(allowed_w=3000, charge_w=230))
+    assert held == cmd
+    cmd = c.step(T0 + timedelta(seconds=26), _inp(allowed_w=3000, charge_w=230, grid_over=True))
+    assert cmd.current_a == 13  # the grid is really above the limit: lower at once
