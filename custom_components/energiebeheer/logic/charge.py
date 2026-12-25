@@ -40,9 +40,11 @@ REASONS = [
 
 START_DELAY = timedelta(seconds=60)
 STOP_DELAY = timedelta(seconds=180)
-PHASE_UP_DELAY = timedelta(seconds=60)
+PHASE_UP_DELAY = timedelta(minutes=5)
 PHASE_DOWN_DELAY = timedelta(seconds=180)
 PHASE_MIN_INTERVAL = timedelta(minutes=5)
+# up only well above the 3-phase minimum, down below it: with one threshold both ways it keeps toggling
+PHASE_UP_MARGIN_W = 460.0
 # The charger power is polled while the grid meter is live, so a ramp shows as house load for one cycle.
 FORCED_DOWN_DELAY = timedelta(seconds=30)
 NO_GRID_HOLD = timedelta(seconds=60)
@@ -111,7 +113,7 @@ class ChargeController:
             return self.phases
         self._forced_since = None
         recent = self._last_switch is not None and now - self._last_switch < PHASE_MIN_INTERVAL
-        if self.phases == 1 and p >= p_3min:
+        if self.phases == 1 and p >= p_3min + PHASE_UP_MARGIN_W:
             self._down_since = None
             self._up_since = self._up_since or now
             if now - self._up_since >= PHASE_UP_DELAY and not recent:
@@ -174,7 +176,7 @@ class ChargeController:
         forced_down = inp.allowed_w < p_min_3
         if self.last is None or self.last.current_a == 0:
             # starting: the switch delays only apply while charging, else 3 phases start at 4.1 kW
-            self.phases = 3 if power >= p_min_3 else 1
+            self.phases = 3 if power >= p_min_3 + PHASE_UP_MARGIN_W else 1
             self._up_since = self._down_since = None
         phases = self._choose_phases(now, power, p_min_3, forced_down)
         if phases == 3 and power < p_min_3:

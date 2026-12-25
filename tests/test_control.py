@@ -180,7 +180,28 @@ def test_phase_up_switch_waits():
     cmd = c.step(T0 + timedelta(seconds=1), _inp(mode=MODE_FAST))
     assert cmd.phases == 1 and cmd.current_a == 16
     cmd = c.step(T0 + timedelta(seconds=62), _inp(mode=MODE_FAST))
+    assert cmd.phases == 1  # room must stay above 4.6 kW for 5 minutes
+    cmd = c.step(T0 + timedelta(seconds=302), _inp(mode=MODE_FAST))
     assert (cmd.phases, cmd.current_a) == (3, 16)
+
+
+def test_no_phase_toggling_around_the_3_phase_minimum():
+    # 18/12 night: room around 4.1-4.6 kW made it switch 1<->3 every ~5 minutes, 58 times
+    c = ChargeController()
+    t = T0
+    cmd = c.step(t, _inp(allowed_w=4400))
+    assert cmd.phases == 1  # 4.4 kW is not enough to start on 3 phases
+    for allowed in (4400, 4300, 4500, 4200, 4400) * 4:
+        t += timedelta(seconds=60)
+        cmd = c.step(t, _inp(allowed_w=allowed))
+        assert cmd.phases == 1
+    c = ChargeController()
+    c.step(T0, _inp(allowed_w=5000))
+    t = T0
+    for allowed in (4300, 4200, 4500, 4150) * 4:
+        t += timedelta(seconds=60)
+        cmd = c.step(t, _inp(allowed_w=allowed))
+        assert cmd.phases == 3  # between 4.14 and 4.6 kW it stays where it is
 
 
 def test_pv_start_uses_one_phase_from_default():
