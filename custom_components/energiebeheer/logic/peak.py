@@ -224,3 +224,16 @@ def charge_power_cap_w(peak_room_w: float, fuse_current_a: float) -> float:
 def fuse_charge_current_a(p_net_w: float, p_charge_w: float, fuse_a: float) -> float:
     """F6: worst case, all house load on one phase."""
     return max(fuse_a - max(p_net_w - p_charge_w, 0.0) / VOLTAGE, 0.0)
+
+
+def confirmed_room_w(raw_w: float, prev_raw_w: float | None, used_w: float | None, over_limit: bool) -> float:
+    """Charger and grid meter are read at different moments, so one reading can show a phantom change.
+
+    A change in room only counts once two readings in a row agree (the median of both and the room in use);
+    with the grid really above the limit, less room counts at once.
+    """
+    if prev_raw_w is None or used_w is None:
+        return raw_w
+    if over_limit:
+        return min(raw_w, used_w)
+    return sorted((raw_w, prev_raw_w, used_w))[1]

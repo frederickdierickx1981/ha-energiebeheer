@@ -112,6 +112,7 @@ from .logic.house import HouseProfile
 from .logic.peak import (
     PeakTracker,
     allowed_charge_power_w,
+    confirmed_room_w,
     budget_wh,
     charge_power_cap_w,
     effective_limit_kw,
@@ -292,6 +293,7 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
         self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
         self._saved_at: datetime | None = None
         self._prev_allowed: float | None = None
+        self._used_allowed: float | None = None
         self._first_cycle: datetime | None = None
         self._unsub_grid: Any = None
         self._reachable: dict[str, bool] = {}
@@ -538,11 +540,13 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
             )  # F5
             fuse = fuse_charge_current_a(p_net, p_charge, self._fuse_a)  # F6
             allowed = charge_power_cap_w(peak_room, fuse)
-            # more room must show in two cycles in a row (meters out of step); less room counts at once
+            # the meters are read at different moments: a change in room must show in two cycles in a row,
+            # unless the grid is really above the limit, then less room counts at once
             raw_allowed, prev = allowed, self._prev_allowed
             self._prev_allowed = raw_allowed
-            if prev is not None:
-                allowed = min(raw_allowed, prev)
+            over = p_net > limit_kw * 1000 * (1 - self.settings.margin_pct / 100)
+            allowed = confirmed_room_w(raw_allowed, prev, self._used_allowed, over)
+            self._used_allowed = allowed
 
         if self._saved_at is None or (now - self._saved_at).total_seconds() >= SAVE_INTERVAL:
             self._save_now()

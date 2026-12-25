@@ -9,6 +9,7 @@ from logic.peak import (
     allowed_charge_power_w,
     budget_wh,
     charge_power_cap_w,
+    confirmed_room_w,
     effective_limit_kw,
     fuse_charge_current_a,
     quarter_start,
@@ -196,3 +197,12 @@ def test_f5_meters_out_of_step_give_no_phantom_room():
     # 25/12 06:41:34: charger already at 4.75 kW, grid meter still at 1.3 kW, no sun
     allowed = allowed_charge_power_w(7.216, 1.0, 0.0, 900, p_net_w=1322, p_charge_w=4750)
     assert allowed == pytest.approx(7216 * 0.99)
+
+
+def test_room_change_needs_two_readings():
+    assert confirmed_room_w(3600, 6000, 6000, False) == 6000  # one low reading (25/12 07:00:28)
+    assert confirmed_room_w(6000, 3600, 6000, False) == 6000  # and it is gone again
+    assert confirmed_room_w(10500, 6000, 6000, False) == 6000  # one phantom high reading (06:41:34)
+    assert confirmed_room_w(4000, 4000, 6000, False) == 4000  # a real drop, seen twice
+    assert confirmed_room_w(7000, 7000, 6000, False) == 7000  # a real rise, seen twice
+    assert confirmed_room_w(3000, 6000, 6000, True) == 3000  # grid above the limit: at once
