@@ -157,6 +157,12 @@ def test_f5_minimum_rest_time():
     assert near_end == pytest.approx(50 / (60 / 3600))
 
 
+def test_f5_unused_quarter_never_lifts_power_above_limit():
+    # 25/12 06:12: 425 Wh used, 126 s left, so the quarter alone would allow 38 kW
+    allowed = allowed_charge_power_w(7.216, 1.0, 425, 126, p_net_w=500, p_charge_w=0)
+    assert allowed == pytest.approx(7216 * 0.99 - 500)
+
+
 def test_charge_power_cap():
     assert charge_power_cap_w(29000, 32) == pytest.approx(3 * 230 * 16)
     assert charge_power_cap_w(29000, 10) == pytest.approx(3 * 230 * 10)
