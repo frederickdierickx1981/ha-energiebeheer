@@ -81,13 +81,18 @@ def test_planned_charge_starts_once_per_day_and_adaptive_skips_when_warm():
     assert plan_sww(_inp(MORNING, 47, slots, strategy=SWW_DAILY), SwwState()).next_start is not None
 
 
-def test_waits_for_the_night_prices_before_choosing():
+def test_no_planned_start_before_the_night_prices_are_known():
     # 25/12 08:58: only today's prices were known, so it charged at 27 c instead of 22 c the next night
-    today_only = _slots(MORNING, 16)  # up to midnight; the night prices come around 13:00
-    plan = plan_sww(_inp(MORNING, 42, today_only), SwwState())
-    assert plan.next_start is None and "wacht op de prijzen" in plan.text and plan.summary.startswith("Wacht")
-    plan = plan_sww(_inp(MORNING, 39, today_only), SwwState())  # close to the safety minimum: use what is known
-    assert plan.next_start is not None
+    cheap_morning = lambda t: 0.10 if t.astimezone(TZ).hour == 9 else 0.30  # noqa: E731
+    today_only = _slots(MORNING, 16, cheap_morning)  # up to midnight; the night prices come around 13:00
+    for temp in (42, 38):
+        plan = plan_sww(_inp(MORNING, temp, today_only), SwwState())
+        assert plan.next_start is not None and plan.next_start.astimezone(TZ).hour >= 13
+        assert "voorlopig" in plan.text
+    plan = plan_sww(_inp(MORNING, 38, _slots(MORNING, 4)), SwwState())  # nothing known after 13:00
+    assert plan.next_start is None and plan.summary.startswith("Wacht")
+    late = MORNING.replace(hour=14)  # prices late: use what is known
+    assert plan_sww(_inp(late, 38, _slots(late, 10)), SwwState()).next_start is not None
 
 
 def test_safety_and_cooldown():
