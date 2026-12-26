@@ -1,5 +1,6 @@
-"""Warm water planning (5.8): one charge per day on the cheapest moment per kWh of heat (price ÷ COP),
-a solar charge on real surplus and a safety minimum. The COP is measured per charge and learned."""
+"""Warm water planning (5.8): a charge per day on the cheapest moment per kWh of heat (price ÷ COP), again when
+the cylinder cools below the recharge margin, a solar charge on real surplus and a safety minimum.
+The COP is measured per charge and learned."""
 
 from __future__ import annotations
 
@@ -27,6 +28,7 @@ SOLAR_HOLD = timedelta(minutes=10)
 SOLAR_MARGIN = 5.0  # °C below the solar temperature before a solar charge starts
 DEFAULT_RECHARGE_MARGIN = 5.0  # °C below the target before a planned charge is worth it
 COOLDOWN = timedelta(minutes=30)
+WAIT_MARGIN = 5.0  # °C above the safety minimum: wait for the night prices only while the cylinder is this warm
 
 # COP for DHW to ± 48 °C: measured 12/12/2026 (myVAILLANT and EEBUS: 3,1 kWh heat / 1,11 kWh) at 5 °C
 COP_REF = 2.8
@@ -308,16 +310,27 @@ def plan_sww(inp: SwwInput, state: SwwState) -> SwwPlan:
     plan.best_night = next((r for r in runs if is_night(r.start, tz)), None)
     plan.best_day = next((r for r in runs if not is_night(r.start, tz)), None)
     deadline = _fmt(cycle_end, tz)
+    known_until = max((s.start + QUARTER for s in inp.slots), default=None)
+    prices_partial = known_until is not None and known_until < cycle_end
+    waiting = False
     if inp.strategy == SWW_OFF:
         planned_line = "**Gepland**: strategie Uit, geen automatische lading."
         why_line = ""
-    elif state.last_cycle == cycle_key:
+    elif state.last_cycle == cycle_key and (temp is None or temp > target - inp.recharge_margin):
         planned_line = f"**Gepland**: vandaag al opgewarmd; volgende planning vanaf {_fmt(cycle_end, tz)}."
         why_line = ""
     elif inp.strategy == SWW_ADAPTIVE and temp is not None and temp > target - inp.recharge_margin:
         planned_line = (
             f"**Gepland**: niet nodig, boiler {temp_txt}; pas vanaf {_num(target - inp.recharge_margin)} °C "
             f"(doel {_num(target)} °C − herlaadmarge {_num(inp.recharge_margin, 0)} °C)."
+        )
+        why_line = ""
+    elif runs and prices_partial and temp is not None and temp > inp.min_temp + WAIT_MARGIN:
+        # before ± 13:00 the night prices are unknown; choosing now would pick a daytime hour
+        waiting = True
+        planned_line = (
+            f"**Gepland**: wacht op de prijzen tot {deadline} (komen rond 13:00); boiler {temp_txt}, "
+            f"pas onder {_num(inp.min_temp + WAIT_MARGIN)} °C kiest hij uit de gekende uren."
         )
         why_line = ""
     elif runs:
@@ -400,6 +413,8 @@ def plan_sww(inp: SwwInput, state: SwwState) -> SwwPlan:
         )
     elif plan.next_start is not None:
         plan.summary = f"Volgende opwarming {_fmt(plan.next_start, tz)} naar {_num(plan.next_target or 0)} °C"
+    elif waiting:
+        plan.summary = f"Wacht op de nachtprijzen, boiler {temp_txt}"
     else:
         plan.summary = f"Geen opwarming gepland, boiler {temp_txt}"
     return plan

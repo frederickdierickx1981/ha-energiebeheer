@@ -572,7 +572,7 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
             else None
         )
         niko_state, blocks = await self._niko_control(now)
-        sww = await self._sww_control(now, p_surplus)
+        sww = await self._sww_control(now, p_surplus, p_pv)
         self._last_cycle = now
         last_q = self.peak.last_quarter
         return EnergyData(
@@ -1129,7 +1129,9 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
                 t += QUARTER
         return out
 
-    async def _sww_control(self, now: datetime, p_surplus: float | None) -> SwwPlan | None:
+    async def _sww_control(
+        self, now: datetime, p_surplus: float | None, p_pv: float | None = None
+    ) -> SwwPlan | None:
         link = self.eebus
         if link is None or link.client is None or not link.client.fresh or not self.controls_ready:
             return None  # never plan on old values
@@ -1160,7 +1162,8 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
                 min_temp=s.sww_min_temp,
                 threshold_w=s.sww_solar_threshold_kw * 1000,
                 recharge_margin=s.sww_recharge_margin,
-                surplus_w=p_surplus,
+                # the car's power counts (boiler before car), but only as far as the panels deliver it
+                surplus_w=min(p_surplus, p_pv or 0.0) if p_surplus is not None else None,
                 slots=self._sww_slots(now),
                 outdoor_now=outdoor,
             ),

@@ -71,11 +71,23 @@ def test_planned_charge_starts_once_per_day_and_adaptive_skips_when_warm():
     plan = plan_sww(_inp(start + timedelta(minutes=5), 40, slots), state)
     assert (plan.start_kind, plan.start_target) == (KIND_PLANNED, 48)
     state.started(KIND_PLANNED, 48, start, TZ)
-    assert plan_sww(_inp(start + timedelta(hours=2), 40, slots), state).next_start is None
+    assert plan_sww(_inp(start + timedelta(hours=2), 46, slots), state).next_start is None
+    # cooled below the recharge margin after the daily charge: plan again instead of waiting for the safety minimum
+    again = plan_sww(_inp(start + timedelta(hours=2), 40, slots), state)
+    assert again.next_start is not None and again.next_start > start
     # adaptief: only from 5 °C below the target, so no small top-ups
     assert plan_sww(_inp(MORNING, 44, slots), SwwState()).next_start is None
     assert plan_sww(_inp(MORNING, 43, slots), SwwState()).next_start is not None
     assert plan_sww(_inp(MORNING, 47, slots, strategy=SWW_DAILY), SwwState()).next_start is not None
+
+
+def test_waits_for_the_night_prices_before_choosing():
+    # 25/12 08:58: only today's prices were known, so it charged at 27 c instead of 22 c the next night
+    today_only = _slots(MORNING, 16)  # up to midnight; the night prices come around 13:00
+    plan = plan_sww(_inp(MORNING, 42, today_only), SwwState())
+    assert plan.next_start is None and "wacht op de prijzen" in plan.text and plan.summary.startswith("Wacht")
+    plan = plan_sww(_inp(MORNING, 39, today_only), SwwState())  # close to the safety minimum: use what is known
+    assert plan.next_start is not None
 
 
 def test_safety_and_cooldown():
