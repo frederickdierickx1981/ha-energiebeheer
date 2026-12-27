@@ -345,14 +345,7 @@ def plan_sww(inp: SwwInput, state: SwwState) -> SwwPlan:
         planned_line = f"**Gepland**: {_run_txt(best, tz)} → {_num(target)} °C" + (
             " (voorlopig, om 13:00 opnieuw met de nachtprijzen)." if waiting else "."
         )
-        others = [
-            f"beste {name}: {_run_txt(r, tz)}"
-            for name, r in (("nacht (22–07)", plan.best_night), ("dag (07–22)", plan.best_day))
-            if r is not None and r is not best
-        ]
-        why_line = f"**Waarom**: goedkoopste warmte vóór {deadline}" + (
-            f". Ter vergelijking, niet gekozen: {'; '.join(others)}." if others else "."
-        )
+        why_line = f"**Waarom**: goedkoopste warmte vóór {deadline}."
     else:
         fallback = datetime.combine(cycle_end.date(), time(3, 0), tz)
         if fallback + QUARTER * CHARGE_QUARTERS > now:

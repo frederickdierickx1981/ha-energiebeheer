@@ -54,7 +54,7 @@ def test_cheapest_heat_wins_even_when_the_electricity_is_not_cheapest():
     assert plan.chosen is not None and not plan.chosen.start.astimezone(TZ).hour < 8  # daytime
     assert plan.best_night is not None and plan.best_night.start == cheap_night
     assert plan.chosen.cost < plan.best_night.cost
-    assert "Waarom" in plan.text and "beste nacht" in plan.text
+    assert "Waarom" in plan.text and "beste" not in plan.text
 
 
 def test_forecast_sun_counts_as_missed_injection():
