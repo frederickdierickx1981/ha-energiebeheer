@@ -161,7 +161,8 @@ class SwwState:
     last_start: datetime | None = None
     current_kind: str | None = None
     current_target: float | None = None
-    surplus_since: datetime | None = None
+    surplus_since: datetime | None = None  # start of the uninterrupted series of surplus readings
+    surplus_samples: list[tuple[datetime, float]] = field(default_factory=list)
     cop: CopModel = field(default_factory=CopModel)
     meter: ChargeMeter = field(default_factory=ChargeMeter)
 
@@ -298,10 +299,16 @@ def plan_sww(inp: SwwInput, state: SwwState) -> SwwPlan:
     temp = inp.temp
     temp_txt = f"{_num(temp)} °C" if temp is not None else "onbekend"
     today = now.astimezone(tz).date().isoformat()
-    if inp.surplus_w is not None and inp.surplus_w >= inp.threshold_w:
-        state.surplus_since = state.surplus_since or now
+    # 10-minute average: passing clouds and meters out of step no longer reset the wait
+    if inp.surplus_w is None:
+        state.surplus_since, state.surplus_samples = None, []
     else:
-        state.surplus_since = None
+        state.surplus_since = state.surplus_since or now
+        state.surplus_samples = [(t, w) for t, w in state.surplus_samples if t > now - SOLAR_HOLD]
+        state.surplus_samples.append((now, inp.surplus_w))
+    surplus_avg = (
+        sum(w for _, w in state.surplus_samples) / len(state.surplus_samples) if state.surplus_samples else None
+    )
 
     # --- the planned daily charge ---
     cycle_start, cycle_end, cycle_key = cycle_window(now, tz)
@@ -365,7 +372,9 @@ def plan_sww(inp: SwwInput, state: SwwState) -> SwwPlan:
     else:
         solar_line = (
             f"**Zon**: extra lading naar {_num(inp.solar_temp)} °C bij ≥ {_num(inp.threshold_w / 1000)} kW "
-            f"overschot gedurende 10 min (nu {surplus_txt})."
+            f"gemiddeld overschot over 10 min (nu {surplus_txt}"
+            + (f", gemiddeld {_num(surplus_avg / 1000)} kW" if surplus_avg is not None else "")
+            + ")."
         )
 
     safety_line = f"**Veiligheid**: onder {_num(inp.min_temp)} °C meteen naar {_num(inp.default_temp)} °C."
@@ -399,6 +408,8 @@ def plan_sww(inp: SwwInput, state: SwwState) -> SwwPlan:
             and state.last_solar != today
             and state.surplus_since is not None
             and now - state.surplus_since >= SOLAR_HOLD
+            and surplus_avg is not None
+            and surplus_avg >= inp.threshold_w
             and temp is not None
             and temp <= inp.solar_temp - SOLAR_MARGIN
         ):

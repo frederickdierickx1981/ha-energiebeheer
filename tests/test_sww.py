@@ -114,6 +114,20 @@ def test_solar_charge_after_ten_minutes_of_surplus_once_a_day():
     assert plan_sww(_inp(noon + timedelta(hours=2), 50, surplus=2000), state).start_kind is None
 
 
+def test_solar_charge_uses_the_ten_minute_average():
+    # 27/12 12:50-13:00: ± 1.4 kW with short dips (clouds, meters out of step) never lasted 10 min unbroken
+    noon = datetime(2026, 12, 12, 12, 50, tzinfo=TZ)
+    state, plan = SwwState(last_cycle="2026-12-13"), None
+    for i in range(41):  # every 15 s
+        surplus = -1200 if i % 8 == 3 else 2000  # average 1.6 kW, threshold 1.5
+        plan = plan_sww(_inp(noon + timedelta(seconds=15 * i), 38, surplus=surplus), state)
+    assert (plan.start_kind, plan.start_target) == (KIND_SOLAR, 60)
+    state = SwwState(last_cycle="2026-12-13")
+    for i in range(41):
+        plan = plan_sww(_inp(noon + timedelta(seconds=15 * i), 38, surplus=1600 if i % 2 else 200), state)
+    assert plan.start_kind is None  # average 0.9 kW
+
+
 def test_charge_meter_measures_cop_like_the_12_12_charge():
     meter = ChargeMeter()
     t = datetime(2026, 12, 12, 6, 48, tzinfo=TZ)
