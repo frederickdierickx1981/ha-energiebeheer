@@ -634,9 +634,10 @@ class EnergiebeheerCoordinator(DataUpdateCoordinator[EnergyData]):
         if self._price_fetched is not None:
             age = (now - self._price_fetched).total_seconds()
             local = dt_util.as_local(now)
-            tomorrow = local.date() + timedelta(days=1)
+            # the whole coming night is needed (until 07:00), not just the first hour after midnight
+            night_end = datetime.combine(local.date() + timedelta(days=1), time(6, 0), local.tzinfo)
             missing_tomorrow = local.time() >= time(13, 0) and not any(
-                dt_util.as_local(s.start).date() == tomorrow for s in self._slots
+                dt_util.as_local(s.start) >= night_end for s in self._slots
             )
             if age < (PRICE_RETRY if missing_tomorrow else PRICE_REFRESH):
                 return
